@@ -1,6 +1,14 @@
 # Complexity statistics and provisional Test100 selection
 
-**Latest instruction: apply v2 and run a small download/audit pilot.**
+**Latest instruction: Plan A three-source validation (2026-11-29).**
+Run complete CodeData scripts as local truth with static/API/path guards and
+120s build timeout; clean only HSSD reverse-duplicate submeshes in the two
+pilot houses before releasing more houses; audit all40 OXL assets with the
+actual-PNG area OR bbox gate. Final100 remains unfrozen. Current execution:
+`docs/debug_logs/test100_plan_a_20261129.md`. Files prefixed `plan_a_` implement
+these queues and evidence snapshots. Earlier sections below are historical.
+
+**Previous instruction: apply v2 and run a small download/audit pilot.**
 The statistics-only stop below is historical. Current execution and evidence:
 `docs/debug_logs/test100_v2_pilot_20261129.md`. Full-pool asset download and final
 freezing are still deferred; the explicit 10-case pilot has finished.
@@ -66,3 +74,22 @@ reference/GLB Rug comparison and a small evidence zip excluding source GLBs.
 Current manual findings live in `pilot/manual_review.json`: HSSD surface
 triangles persist with neutral materials, and Rug full/geo sources select
 different shapes. These require review before task construction.
+
+## Reviewer follow-up
+
+`hssd_surface_diagnostic.py` reproduces one existing HSSD camera and probes six
+door pixels; normal repair and weld/dedupe use independent in-memory copies.
+`reviewer_followup_extra.py` isolates normal clearing / BMesh round-trip and
+renders four azimuths of two CodeData GLBs. `hssd_weld_topology.py` verifies
+opposite-winding coincident triangle pairs by world-space vertex positions.
+Count faces before/after remove_doubles: it can implicitly collapse duplicate
+faces even when a later explicit face-delete count is zero.
+`reviewer_followup.py` performs static source/material inspection and packages
+evidence. `build_reviewer_report.py` presents images and source citations.
+
+Current finding: the two HSSD door meshes each have24 opposite coincident
+face pairs; targeted weld/dedupe fixes the preview. No whole-source cleaning
+has been approved. CodeData LiteDoor also differs from reference geometry;
+Cabinet remains unverified due opaque fronts. Official data card promises
+baked full GLBs, while these five unique delivered GLBs have no materials.
+See `docs/debug_logs/test100_reviewer_followup_20261129.md` for current state.

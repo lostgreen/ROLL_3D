@@ -96,10 +96,11 @@ def main(root,out):
     normal_render=render(out/'normal_repair_only');reset()
     weld_changes=[]
     for name in sorted(targets):
-        obj=bpy.data.objects[name];obj.data=obj.data.copy();before=len(obj.data.vertices)
+        obj=bpy.data.objects[name];obj.data=obj.data.copy();before=len(obj.data.vertices);faces_before=len(obj.data.polygons)
         # Work in world coordinates so 0.1mm has a consistent physical meaning.
         bm=bmesh.new();bm.from_mesh(obj.data);bm.transform(obj.matrix_world)
         bmesh.ops.remove_doubles(bm,verts=list(bm.verts),dist=.0001)
+        faces_after_weld=len(bm.faces)
         seen=set();duplicates=[]
         for face in bm.faces:
             key=tuple(sorted(tuple(round(c,6) for c in v.co) for v in face.verts))
@@ -107,7 +108,9 @@ def main(root,out):
             else:seen.add(key)
         if duplicates:bmesh.ops.delete(bm,geom=duplicates,context='FACES_ONLY')
         bm.transform(obj.matrix_world.inverted());bm.to_mesh(obj.data);bm.free();obj.data.update()
-        weld_changes.append(dict(object=name,vertices_before=before,vertices_after=len(obj.data.vertices),exact_duplicate_faces_removed=len(duplicates)))
+        weld_changes.append(dict(object=name,vertices_before=before,vertices_after=len(obj.data.vertices),faces_before=faces_before,
+            faces_after_weld=faces_after_weld,faces_after=len(obj.data.polygons),implicit_faces_removed_by_weld=faces_before-faces_after_weld,
+            exact_duplicate_faces_removed=len(duplicates)))
     # Hide only an entire same-base-name object whose world-space triangles
     # exactly match a hit object after quantization to 1 micrometre.
     def signature(obj):
