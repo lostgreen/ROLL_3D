@@ -1,0 +1,86 @@
+{
+  "case_id": "OBS-01",
+  "status": "candidate",
+  "protocol_track": "C",
+  "source_history_id": null,
+  "state_hash": "dad4c32bac2689c506ee395383dc45e1ed9818e3eb405d26be8e14704f4f213d",
+  "history_hash": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+  "target": "根据参考图调整中央可见立柱的横向位置，保留其它部分。",
+  "reference_type": "personal_photo",
+  "oracle_type": "frozen_2d_anchors",
+  "tool_schema_version": "991390f98d737b9ab2f8b956f4382e06cc17e09712808b1b0c87775fdb82c00e",
+  "system_prompt_version": "565705685676c4c34f493826b614ee0538108542d6a9fc1526c9f89eb9047d2b",
+  "allowed_actions": [
+    "execute_blender_code",
+    "finish",
+    "reference.crop",
+    "render_scene_view",
+    "scene.list_objects"
+  ],
+  "metric_version": "actual_blend_local_geometry_v1",
+  "public_files": [],
+  "evaluation_camera_hash": "95ee7f0b2600b5091009f103090c8841d5422c32da8fd2db733e8a5acb2e1cf6",
+  "split": "development_state_pilot",
+  "source_model": "Qwen3.8-Max",
+  "evaluated_model": "Qwen3.5-9B",
+  "metric_sanity": {
+    "status": "passed",
+    "kind": "rendered_state_controls",
+    "evidence_sha256": "3866db75e60dc105d1d973d690f07f834ccd1e06679807023b6343a734b522b1"
+  },
+  "annotation_review": {
+    "approved": true,
+    "type": "agent_dual_review_2d_only",
+    "is_user_human_gt": false
+  },
+  "candidate_note": "Remote case frozen and independently verified against 9 actual control scores, 3 public audits and actual runtime schema/system/task/pixels. This local mirror omits .blend assets, remains non-runnable candidate. Local geometry preserving target shape/non-target structure only.",
+  "visual_review": {
+    "status": "passed_local_control_salience",
+    "reviewers": [
+      "capability_bench_agent",
+      "owner_agent"
+    ]
+  },
+  "ready_for_hint": false,
+  "public_instruction": "根据参考图调整中央可见立柱的横向位置，保留其它部分。",
+  "observation_camera": "PublicCamera0",
+  "source_condition": "ordinary",
+  "source_snapshot_step": 5,
+  "metric_definition": {
+    "primary": "horizontal_projected_bbox_center",
+    "higher_is_better": true,
+    "supported_scope": "local edits preserving target component shapes and all non-target geometry",
+    "invalid_handling": "valid=false for collateral changes; unscorable=true for ambiguous/missing/topology-rewritten target; no improvement credit",
+    "whole_scene_reconstruction_quality": false
+  },
+  "adapter_regression": {
+    "status": "passed_independently_verified",
+    "source": "phase7",
+    "controls": 3
+  },
+  "public_state_audit": {
+    "status": "passed_independently_verified",
+    "evidence_sha256": "8d9f1bdaa91bf6a24268b9052f031f89e820db790cf2e7e0e538a20ce7e7f189"
+  },
+  "local_package_complete": false,
+  "remote_execution_status": "frozen_verified",
+  "remote_case_sha256": "bdad5a6d11d765d8e363fa1660b2d966df3d5d512be1cd0ebc887b85a2b5f359",
+  "remote_public_files": [
+    {
+      "path": "public_state.blend",
+      "sha256": "dad4c32bac2689c506ee395383dc45e1ed9818e3eb405d26be8e14704f4f213d"
+    },
+    {
+      "path": "reference.jpg",
+      "sha256": "6efaff3bc18656dc324e79d9b4a139d80a305f85b03dd485ebebd92b58537451"
+    },
+    {
+      "path": "history.json",
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    {
+      "path": "task.txt",
+      "sha256": "2b5e284bf9b7dc69baee5e87affa6c0cadcd159d5babc9c4e390b715ad8ac1fa"
+    }
+  ]
+}

@@ -1,0 +1,193 @@
+{
+  "manifest_name": "multidomain_test100_v1",
+  "random_seed": 20261129,
+  "download_budget_gb": 15.0,
+  "target_total": 100,
+  "target_difficulty_split": {
+    "L1": 30,
+    "L2": 45,
+    "L3": 25
+  },
+  "buckets": {
+    "indoor_3dfront_cutaway": {
+      "source": "3dfront_test_537",
+      "target_count": 15,
+      "candidate_pool_count": 18,
+      "difficulty_quota": {
+        "L1": 5,
+        "L2": 7,
+        "L3": 3
+      },
+      "stratify_by": [
+        "room_type"
+      ],
+      "rules": {
+        "L1": {
+          "max_objects": 10,
+          "concave_wall": false
+        },
+        "L2": {
+          "min_objects": 11,
+          "max_objects": 20
+        },
+        "L3": {
+          "min_objects_or_concave": 21
+        }
+      }
+    },
+    "indoor_3dfront_natural": {
+      "source": "3dfront_test_537",
+      "target_count": 15,
+      "candidate_pool_count": 18,
+      "difficulty_quota": {
+        "L1": 4,
+        "L2": 7,
+        "L3": 4
+      },
+      "disjoint_key_from": [
+        "indoor_3dfront_cutaway"
+      ],
+      "camera_mode": "eye_level_1.5m_non_cutaway_2views"
+    },
+    "indoor_hssd_ood": {
+      "source": "indexes/hssd_regions.jsonl",
+      "target_count": 20,
+      "candidate_pool_count": 28,
+      "difficulty_quota": {
+        "L1": 6,
+        "L2": 9,
+        "L3": 5
+      },
+      "group_unique_by": "house_id",
+      "filters": {
+        "exclude_sparse_lt_5": true,
+        "max_scene_glb_mb": 180
+      },
+      "proxy_rules": {
+        "L1": {
+          "concave": false,
+          "min_objects": 5,
+          "max_objects": 12
+        },
+        "L2": {
+          "min_objects": 13,
+          "max_objects": 24
+        },
+        "L3": {
+          "concave_or_min_objects": 25
+        }
+      }
+    },
+    "scene_local_edit": {
+      "source": "paired_from_test_indoor_10_3dfront_10_hssd",
+      "target_count": 20,
+      "candidate_pool_count": 24,
+      "difficulty_quota": {
+        "L1": 6,
+        "L2": 9,
+        "L3": 5
+      },
+      "edit_types": {
+        "placement": 5,
+        "material": 5,
+        "lighting": 5,
+        "geometry": 5
+      },
+      "perturbation_rules": {
+        "L1": "single_object_single_attr",
+        "L2": "single_object_compound_or_textured",
+        "L3": "multi_object_2to3_with_strict_preservation"
+      }
+    },
+    "object_3dcodedata": {
+      "source": "indexes/3dcodedata_instances.jsonl",
+      "metrics_source": "indexes/3dcodedata_representative_code_metrics.jsonl",
+      "target_count": 15,
+      "candidate_pool_count": 21,
+      "difficulty_quota": {
+        "L1": 4,
+        "L2": 6,
+        "L3": 5
+      },
+      "group_unique_by": "generator",
+      "filters": {
+        "exclude_seed000": true,
+        "exclude_official_3dcodebench_seeds": true,
+        "seed_range": [
+          10,
+          50
+        ]
+      },
+      "loc_rules": {
+        "L1": {
+          "max_loc": 250
+        },
+        "L2": {
+          "min_loc": 251,
+          "max_loc": 600
+        },
+        "L3": {
+          "min_loc": 601
+        }
+      }
+    },
+    "object_objaverse_xl": {
+      "source": "indexes/objaverse_candidates.jsonl",
+      "target_count": 15,
+      "candidate_pool_count": 30,
+      "difficulty_quota": {
+        "L1": 5,
+        "L2": 7,
+        "L3": 3
+      },
+      "categories": [
+        "product_electronics",
+        "machinery",
+        "tools",
+        "vehicles",
+        "architecture_parts"
+      ],
+      "filters": {
+        "allowed_licenses": [
+          "CC-BY",
+          "CC0",
+          "Public Domain"
+        ],
+        "exclude_keywords": [
+          "human",
+          "face",
+          "bust",
+          "scan",
+          "terrain",
+          "logo",
+          "text",
+          "avatar"
+        ],
+        "file_size_kb_range": [
+          50,
+          25600
+        ],
+        "mesh_faces_range": [
+          500,
+          200000
+        ]
+      },
+      "verified_rules": {
+        "L1": {
+          "max_components": 5,
+          "max_faces": 15000
+        },
+        "L2": {
+          "max_components": 20,
+          "max_faces": 60000
+        },
+        "L3": {
+          "min_components_or_faces": [
+            21,
+            60001
+          ]
+        }
+      }
+    }
+  }
+}

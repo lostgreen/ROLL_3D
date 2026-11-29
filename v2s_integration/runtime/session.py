@@ -14,9 +14,10 @@ from environment.session import RunSession
 from environment.task_spec import TaskSpec
 from tools.base import ToolResult
 
-COMMON = ('reference.crop', 'scene.list_objects', 'scene.set_transform',
+COMMON = ('reference.crop', 'reference.inspect_batch', 'scene.list_objects', 'scene.set_transform',
           'render_scene_view', 'finish')
 RETRIEVAL = ('asset.search', 'asset.inspect', 'asset.import')
+PERCEPTION_TOOLS = ('image.inspect_batch', 'scene.camera_probe', 'scene.spatial_check', 'scene.inspect_material')
 GROUPS = {
     'blender': ('execute_blender_code',),
     'hunyuan': ('asset.generate_3d_from_image', 'scene.import_artifact'),
@@ -80,6 +81,19 @@ def create_session(task, mcp, artifact_root, references, backend=None, segmenter
     allowed = [*COMMON, *GROUPS[group]]
     if segmenter is not None:
         allowed.append('reference.segment')
+    profile = task.get('perception_profile')
+    if profile not in (None, 'active_3d_v1'):
+        raise ValueError(f'Unknown perception_profile: {profile}')
+    if profile == 'active_3d_v1':
+        allowed.extend(PERCEPTION_TOOLS)
+    if 'visible_tools' in task:
+        requested = task['visible_tools']
+        if not isinstance(requested, list) or not all(isinstance(name, str) for name in requested):
+            raise ValueError('visible_tools must be a list of tool names')
+        unknown = set(requested) - (set(allowed) | set(PERCEPTION_TOOLS))
+        if unknown or len(requested) != len(set(requested)):
+            raise ValueError(f'Unknown or duplicate visible_tools: {sorted(unknown)}')
+        allowed = requested
     spec = TaskSpec.from_task({
         'id': task['id'], 'tool_profile': 'adaptive', 'allowed_tools': allowed,
         'asset_index': task.get('asset_index') if group in ('assets', 'mixed') else None,

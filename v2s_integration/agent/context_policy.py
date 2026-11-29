@@ -191,9 +191,14 @@ def select_observations(env):
             latest[source['camera_id']] = source
         selected_renders = sorted(latest.values(), key=lambda s: (s['generated_step'], s['ordinal']))[-2:]
     selected = {s['source_id'] for s in selected_renders}
-    if turns and (turns[-1].get('call') or {}).get('name') == 'reference.crop':
+    if turns:
+        # One transient inspection slot, visible only to the immediately next decision.
+        # Render-tool images already participate in the two-render selection above.
         for i, _ in enumerate(turns[-1].get('tool_images', [])):
-            selected.add(occurrences[(len(turns) - 1, 'tool', i)])
+            identity = occurrences[(len(turns) - 1, 'tool', i)]
+            if sources[identity]['kind'] in {'crop', 'tool'}:
+                selected.add(identity)
+                break
 
     manifest = dict(version=active_context_policy(env), history_turns=len(turns), omitted_history_turns=0,
                     render_selection='latest_two_fallback' if fallback else 'latest_per_camera',

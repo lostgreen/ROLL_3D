@@ -563,6 +563,19 @@ class BlenderMCPServer:
             bpy.ops.render.render(write_still=True, scene=temporary.name)
             if not os.path.exists(filepath):
                 raise RuntimeError("render produced no file")
+            # The fitted inspection camera is deleted below. Preserve its actual evaluated
+            # projection for pixel queries without adding calibration tokens to model history.
+            with bpy.context.temp_override(scene=temporary, view_layer=temporary.view_layers[0]):
+                graph = bpy.context.evaluated_depsgraph_get()
+                evaluated_cam = cam.evaluated_get(graph)
+                projection = evaluated_cam.calc_matrix_camera(graph, x=max_size, y=max_size)
+                bpy.app.driver_namespace["ROLL3D_LAST_INSPECTION_VIEW"] = {
+                    "name": cam.name, "type": evaluated_cam.data.type, "source": "last_render",
+                    "resolution": [max_size, max_size],
+                    "view_matrix": [list(row) for row in evaluated_cam.matrix_world.normalized().inverted_safe()],
+                    "projection_matrix": [list(row) for row in projection],
+                    "clip": [evaluated_cam.data.clip_start, evaluated_cam.data.clip_end],
+                }
             return {"success": True, "width": max_size, "height": max_size, "filepath": filepath,
                     "camera": cam.name, "view": "camera" if explicit_camera else view,
                     "lighting": light_mode, "inspection_only": True,

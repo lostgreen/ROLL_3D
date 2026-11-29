@@ -1,0 +1,134 @@
+{
+  "date": "2026-11-24",
+  "source_semantic_review_sha256": "8268c346663f06f2cc3aa77a15f14a40cd7fc4c2bd46e841f8bea9a9886096c0",
+  "source_manifest_sha256": "3dc39416030c20e2ac98f08bb6ba4f757ac7b3525ff2facda41f28affba20b46",
+  "source_frozen_receipt_sha256": "d18deab69f3ee0146c6888d36df87e8e23c7e4df8dc91d6f08e35509ffb4bf8c",
+  "reviewed_outputs": 11,
+  "internal_alias_findings": [
+    {
+      "sample_id": "scene_021:022",
+      "aliases": [
+        "image:3"
+      ],
+      "present_in_student_text": {
+        "image:3": false
+      },
+      "selected_output_sha256": "a30c4f8b5bf0b1dc8a736e3f04968f1ef6d5d885b0dae695a4cdbcb40efe0f7a",
+      "source_record_sha256": "dcdb3d9d6988fe29f66decc93c5d1adace545ab4300899a32749d94a33e427b7",
+      "disposition": "must_rewrite_under_next_version; old output unchanged"
+    },
+    {
+      "sample_id": "scene_064:004",
+      "aliases": [
+        "image:3"
+      ],
+      "present_in_student_text": {
+        "image:3": false
+      },
+      "selected_output_sha256": "d66ac77861626a97d9aae28ece3c2427ffeb9f348f17503945ceb0eb660536ce",
+      "source_record_sha256": "6079c1e71f7e9b00cae7502c8b0953aa89753eeb0b98f7a6595d49df42c2c151",
+      "disposition": "must_rewrite_under_next_version; old output unchanged"
+    }
+  ],
+  "existing_76_route_counts": {
+    "A": 4,
+    "B": 35,
+    "D1": 35,
+    "D2": 2
+  },
+  "existing_76_hard_recovery": 0,
+  "extra_recovery_packages_found_locally": 0,
+  "recovery_candidates": [
+    {
+      "sample_id": "scene_042:007",
+      "prior_error_step": 6,
+      "category": "BMFace.flip; partial geometry then repair",
+      "tool": "execute_blender_code",
+      "historical_outcome": "succeeded",
+      "source": "original",
+      "assistant_sha256": "e4eb85e8a7f97dfcc2325e102e5c9ba4f31341dd7f751d94057ef5cd9bfdb470",
+      "old_v1_index_member": true,
+      "absent_from_v2_exclusions": true,
+      "current_v2_index_and_packet_verified": false,
+      "status": "candidate_only_not_packaged_or_rewritten",
+      "outcome_note": "Historical outcome is audit metadata only; never include current outcome in rewriter input"
+    },
+    {
+      "sample_id": "scene_042:012",
+      "prior_error_step": 11,
+      "category": "LESS_EQUAL changed to LESS_THAN",
+      "tool": "execute_blender_code",
+      "historical_outcome": "succeeded",
+      "source": "original",
+      "assistant_sha256": "948a1cfb6f72291f63de7dc06318ad356ed46cea01f9a2a94314d384e205b81e",
+      "old_v1_index_member": true,
+      "absent_from_v2_exclusions": true,
+      "current_v2_index_and_packet_verified": false,
+      "status": "candidate_only_not_packaged_or_rewritten",
+      "outcome_note": "Historical outcome is audit metadata only; never include current outcome in rewriter input"
+    },
+    {
+      "sample_id": "scene_071:021",
+      "prior_error_step": 20,
+      "category": "depsgraph_get changed to evaluated_depsgraph_get",
+      "tool": "execute_blender_code",
+      "historical_outcome": "succeeded",
+      "source": "original",
+      "assistant_sha256": "5aed365b23ba07f34eca5ae71c354a6db03ef41f55a3b9e51e5c03e5c22139ae",
+      "old_v1_index_member": true,
+      "absent_from_v2_exclusions": true,
+      "current_v2_index_and_packet_verified": false,
+      "status": "candidate_only_not_packaged_or_rewritten",
+      "outcome_note": "Historical outcome is audit metadata only; never include current outcome in rewriter input"
+    },
+    {
+      "sample_id": "scene_131:004",
+      "prior_error_step": 3,
+      "category": "rotation/material positional argument mismatch",
+      "tool": "execute_blender_code",
+      "historical_outcome": "succeeded",
+      "source": "retry17_v1",
+      "assistant_sha256": "949bd5b1a9dc64ef66635d517b17a35916ecda3a7caaa2b4db34bf5a0fb4b575",
+      "old_v1_index_member": true,
+      "absent_from_v2_exclusions": true,
+      "current_v2_index_and_packet_verified": false,
+      "status": "candidate_only_not_packaged_or_rewritten",
+      "outcome_note": "Historical outcome is audit metadata only; never include current outcome in rewriter input"
+    }
+  ],
+  "baseline_inventory_sha256": "948561bc2a19c79fb9f44f155fc7b68188d2fb01da3998edb0ddc6315ea1c338",
+  "historical_eligible_index_sha256": "7a124069a2fd100ab08ce69eccde555d64d25ccf8255253d9c3e8fb396e40f76",
+  "v2_exclusions_sha256": "fe1b9baa84eaa222488d91ce14a07f6cc83efe6924b304c5b020bfef0b68fa79",
+  "new_api_calls": 0,
+  "active_prompt_or_validator_changed": false,
+  "original_v3_decisions_changed": false,
+  "checks": {
+    "documents": [
+      {
+        "path": "weekly_report/1125/doc/raw_cot_short_plan_v31_review_20261124.md",
+        "sha256": "b9d9e722e69fd0b5c567a05dd037eb0858946d6b1572c8ddbac816c0b76f9b5c",
+        "bytes": 10214,
+        "links": 5,
+        "code_blocks": 0
+      },
+      {
+        "path": "weekly_report/1125/doc/raw_cot_short_plan_design_review_20261123.md",
+        "sha256": "610b9bc11fa114440e91a4f9adc3b96a60a946cd4c558b00154f0d335af2a06c",
+        "bytes": 100933,
+        "links": 31,
+        "code_blocks": 40
+      },
+      {
+        "path": "weekly_report/1125/doc/raw_cot_short_plan_v3_results_20261124.md",
+        "sha256": "4e1852f79eadabfe3d51d2ac4f337fc34c17c7944e6b8461d325cefc1170b480",
+        "bytes": 8164,
+        "links": 4,
+        "code_blocks": 0
+      }
+    ],
+    "frozen_v3_validator_unchanged": true,
+    "original_v3_json_receipts_unchanged": true,
+    "isolated_alias_checks_passed": true,
+    "read_only_audit_syntax_valid": true
+  }
+}

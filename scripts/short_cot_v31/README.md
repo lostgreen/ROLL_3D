@@ -1,0 +1,17 @@
+# v3.1：A800主76＋最多4恢复试点
+
+固定入口在100004879 A800，复用已有roll3d_native_20261113环境，不安装/改训练环境。H800关机，不调用其路径解释器。提示hash c4a354be2a8fb7a908f60a5331c1fa19792b734a19dde483bd5a29247b1a9120；thinking_budget2048，不跑低预算。原v2/v3保持只读。
+
+prepare.py对主76和4当前3277成员重算原processor prefix/images/target分段；复制主76旧包内容、构造4新恢复包，当前结果只在独立recovery_audit，不进API包。原输入prefix不变，API只包含学生可见前态+当步Teacher CoT+固定动作。主76含旧11，全部用本版重新调用。prepare只可对未冻结目录执行，禁止覆盖manifest。
+
+rewrite.py并发2；内容2次重试、网络2次重试、后审队列1次；独立文件锁防重复。私有catalog IDs正文硬失败，ref/PublicCamera合法。仅claim层derivation_note:null本地清理，保存raw/effective/变化收据；首调原始格式失败不被清理抹去。合法needs_human_review是模型待审状态，不作为生成故障刷到ok。原生thinking与content分开，仅short_cot可成为候选监督。
+
+review_sampling_plan在API前选主30（4A12B12D1 2D2，覆盖旧11、房间、早晚步）和全部4恢复；模型flag及新错误类别/高风险项追加。抽样审核者为Agent，不代替计划的人类审核。源动作资格与改写质量分开，严重缺陷保持待审，不修动作、删样本或人工改CoT。
+
+export.py原processor复验所有ok候选prefix/parser/loss masks，生成review/index.html（只用已有决策前图片，不额外渲染）、程序指标、抽样审核与独立资格队列。仅审核接受且无已知资格阻塞进入reviewed_candidate_index；所有training_release=false。未审核的程序候选不能称为语义真值。API原request/SSE只远端，不进入精简包；完整CoT和工具历史作为文件保留。
+
+运行CPU命令：既有native/bin/python scripts/short_cot_v31/prepare.py、rewrite.py、export.py；KML长命令统一start-job。snapshot.py用于有界响应增量取回，review_repair.py在主80完成后按冻结问题队列，每条最多1次同Qwen调用，不给替代正文。新后处理源码另存postprocess_source，不能追改原执行快照hash。
+
+回归：原7项契约测试保持；新增test_v31.py五项覆盖全部私有键、普通词/公开ID放行、完整标记边界、空字段窄白名单和待审状态。GPU占用沿用既有train_occupy.py并由native环境启动，CPU/API脚本自身CUDA_VISIBLE_DEVICES为空。
+
+后处理补充：review_repair按原并发2运行，每条仍只调用1次。export每次重建本脚本自产candidate_records，避免早期合法候选在后来待审后残留；语义拒绝/资格pending仅留packing收据，不输出record。未审程序候选与reviewed_candidate_index分开，均未发布训练。

@@ -28,6 +28,17 @@ def guidance(name, schema, visible):
             'Require left < right and top < bottom. Keep the complete visible object plus a small margin. '
             'Returns an image and a new reference_image ID. Cropping does not remove the background or recover occlusion.',
             {'reference_image': 'REFERENCE_ID_FROM_OBSERVATION', 'bbox': [0.1, 0.1, 0.9, 0.9]}),
+        'reference.inspect_batch': (
+            'Inspect several reference regions with ONE call. Required items is a list of 1..6 objects, '
+            'each with a registered reference_image ID and bbox=[left,top,right,bottom] in normalized [0,1] '
+            'coordinates, origin top-left; optional label is a short name, at most 48 characters. '
+            'Use this tool instead of issuing parallel reference.crop calls. Returns one numbered contact '
+            'sheet with maximum edge 1024px and structured per-item crop IDs, coordinates and source sizes. '
+            'Each crop ID remains usable for generation; the annotated sheet is for inspection only. '
+            'Under the bounded observation policy the sheet is shown for the next decision; '
+            'later history keeps its structured results.',
+            {'items': [{'reference_image': 'REFERENCE_ID_FROM_OBSERVATION',
+                        'bbox': [0.1, 0.1, 0.9, 0.9], 'label': 'object'}]}),
         'reference.segment': (
             'Select one object using reference_image and bbox=[left,top,right,bottom] in normalized [0,1] '
             'image coordinates, origin top-left. Returns an RGBA object cutout with a new reference_image ID and '
@@ -103,4 +114,6 @@ def guidance(name, schema, visible):
     text, example = help_text[name]
     if name == 'reference.crop' and 'asset.generate_3d_from_image' in visible:
         text += ' Its returned reference_image ID can be passed directly to asset.generate_3d_from_image.'
+    if name == 'reference.crop' and 'reference.inspect_batch' in visible:
+        text += ' For multiple regions, use one reference.inspect_batch call with items instead of multiple crop calls.'
     return text + ' Example syntax (replace placeholder IDs and values using observed evidence): ' + native_example(name, example)

@@ -1,0 +1,28 @@
+{
+  "changes": [
+    "A800 interpreter/import/cache paths only",
+    "Full optimizer+scheduler+RNG checkpoints every25 updates plus epoch ends"
+  ],
+  "sources": {
+    "train_raw_cot.py": {
+      "original_sha256": "d247347c0717babafcac464230d793c8a54a00039ba6ab7fa0e80b399b21039a",
+      "actual_sha256": "5e21c7edee778383d507e9ee47fb4c6378322a78defe54e5f8899d47ade2ac7b"
+    },
+    "train_worker.py": {
+      "original_sha256": "35fd1cffd143cb64040aba67ec1cb27d988fef65bbae4fbfa1b1293441be4134",
+      "actual_sha256": "35fd1cffd143cb64040aba67ec1cb27d988fef65bbae4fbfa1b1293441be4134"
+    },
+    "gpu_probe.py": {
+      "original_sha256": "b7e8435835e1b7bd11263ffddb894a429357f0fdcbe60df99b0296a68e27b3bf",
+      "actual_sha256": "2a5cbc0b404e220b1e1bddb48016ec7c08dab2836486ee240bca354ef2c0d247"
+    },
+    "gpu_probe_worker.py": {
+      "original_sha256": "72f0a4e31111f0b3ed1b733bf1b02bbf5a697645c9d529d80bcd1608af50b969",
+      "actual_sha256": "72f0a4e31111f0b3ed1b733bf1b02bbf5a697645c9d529d80bcd1608af50b969"
+    },
+    "pack_raw_cot.py": {
+      "original_sha256": "38f9f9ec686c9235cd3be4fbfaf1875fa3c4cd2171a6b2b65694ae0d2289a05b",
+      "actual_sha256": "38f9f9ec686c9235cd3be4fbfaf1875fa3c4cd2171a6b2b65694ae0d2289a05b"
+    }
+  }
+}

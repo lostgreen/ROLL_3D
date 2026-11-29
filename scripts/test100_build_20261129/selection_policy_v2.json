@@ -1,0 +1,262 @@
+{
+  "manifest_name": "multidomain_test100_v2_candidates",
+  "random_seed": 20261129,
+  "download_budget_gb": 12,
+  "target_total": 100,
+  "target_difficulty_split": {
+    "L1": 30,
+    "L2": 45,
+    "L3": 25
+  },
+  "buckets": {
+    "indoor_3dfront_cutaway": {
+      "source": "3dfront_test_537",
+      "target_count": 15,
+      "candidate_pool_count": 18,
+      "difficulty_quota": {
+        "L1": 5,
+        "L2": 7,
+        "L3": 3
+      },
+      "stratify_by": [
+        "room_type"
+      ],
+      "rules": {
+        "L1": [
+          3,
+          5
+        ],
+        "L2": [
+          6,
+          10
+        ],
+        "L3": [
+          11,
+          18
+        ]
+      },
+      "topology": {
+        "non_convex_area_deficit_gt": 0.1,
+        "role": "independent_soft_balance",
+        "target_nonconvex_fraction_L2_L3": [
+          0.3,
+          0.5
+        ]
+      },
+      "bedroom_max_fraction": 0.45,
+      "cover_room_types": [
+        "bedroom",
+        "livingroom",
+        "diningroom",
+        "living_dining"
+      ]
+    },
+    "indoor_3dfront_natural": {
+      "source": "3dfront_test_537",
+      "target_count": 15,
+      "candidate_pool_count": 18,
+      "difficulty_quota": {
+        "L1": 4,
+        "L2": 7,
+        "L3": 4
+      },
+      "disjoint_key_from": [
+        "indoor_3dfront_cutaway"
+      ],
+      "camera_mode": "eye_level_1.5m_non_cutaway_2views",
+      "rules": {
+        "L1": [
+          3,
+          5
+        ],
+        "L2": [
+          6,
+          10
+        ],
+        "L3": [
+          11,
+          18
+        ]
+      },
+      "topology": {
+        "non_convex_area_deficit_gt": 0.1,
+        "role": "independent_soft_balance",
+        "target_nonconvex_fraction_L2_L3": [
+          0.3,
+          0.5
+        ]
+      },
+      "bedroom_max_fraction": 0.45,
+      "cover_room_types": [
+        "bedroom",
+        "livingroom",
+        "diningroom",
+        "living_dining"
+      ]
+    },
+    "indoor_hssd_ood": {
+      "source": "indexes/hssd_regions.jsonl",
+      "target_count": 20,
+      "candidate_pool_count": 26,
+      "difficulty_quota": {
+        "L1": 6,
+        "L2": 9,
+        "L3": 5
+      },
+      "group_unique_by": "house_id",
+      "filters": {
+        "indoor_room_type_allowlist": [
+          "bedroom",
+          "living room",
+          "familyroom",
+          "lounge",
+          "dining room",
+          "dining booth",
+          "kitchen",
+          "bathroom",
+          "toilet",
+          "office",
+          "library"
+        ],
+        "max_scene_glb_mb": 350
+      },
+      "proxy_rules": {
+        "L1": [
+          5,
+          12
+        ],
+        "L2": [
+          13,
+          25
+        ],
+        "L3": [
+          26,
+          60
+        ]
+      },
+      "download_budget_gb": 8.5,
+      "unassigned_range_61_80": "exclude_as_outside_requested_bins",
+      "max_extreme_objects": 80
+    },
+    "scene_local_edit": {
+      "source": "paired_from_test_indoor_10_3dfront_10_hssd",
+      "target_count": 20,
+      "candidate_pool_count": 24,
+      "difficulty_quota": {
+        "L1": 6,
+        "L2": 9,
+        "L3": 5
+      },
+      "edit_types": {
+        "placement": 5,
+        "material": 5,
+        "lighting": 5,
+        "geometry": 5
+      },
+      "perturbation_rules": {
+        "L1": "single_object_single_attr",
+        "L2": "single_object_compound_or_textured",
+        "L3": "multi_object_2to3_with_strict_preservation"
+      },
+      "construction": "deferred_until_parents_pass_audit"
+    },
+    "object_3dcodedata": {
+      "source": "indexes/3dcodedata_instances.jsonl",
+      "metrics_source": "indexes/3dcodedata_representative_code_metrics.jsonl",
+      "target_count": 15,
+      "candidate_pool_count": 21,
+      "difficulty_quota": {
+        "L1": 4,
+        "L2": 6,
+        "L3": 5
+      },
+      "group_unique_by": "generator",
+      "filters": {
+        "exclude_seed000": true,
+        "exclude_official_3dcodebench_seeds": true,
+        "seed_range": [
+          10,
+          50
+        ]
+      },
+      "loc_rules": {
+        "L1": {
+          "max_loc": 250
+        },
+        "L2": {
+          "min_loc": 251,
+          "max_loc": 600
+        },
+        "L3": {
+          "min_loc": 601
+        }
+      },
+      "split_type": "unseen_seed",
+      "evaluation_relation": "unseen_seed_same_generator"
+    },
+    "object_objaverse_xl": {
+      "source": "indexes/objaverse_candidates.jsonl",
+      "target_count": 15,
+      "candidate_pool_count": 40,
+      "difficulty_quota": {
+        "L1": 5,
+        "L2": 7,
+        "L3": 3
+      },
+      "categories": [
+        "product_electronics",
+        "machinery",
+        "tools",
+        "vehicles",
+        "architecture_parts"
+      ],
+      "filters": {
+        "allowed_licenses": [
+          "CC-BY",
+          "CC0"
+        ],
+        "exclude_keywords": [
+          "human",
+          "face",
+          "bust",
+          "scan",
+          "terrain",
+          "logo",
+          "text",
+          "avatar"
+        ],
+        "file_size_kb_range": [
+          50,
+          25600
+        ],
+        "mesh_faces_range": [
+          500,
+          200000
+        ]
+      },
+      "verified_rules": {
+        "L1": {
+          "max_components": 5,
+          "max_faces": 15000
+        },
+        "L2": {
+          "max_components": 20,
+          "max_faces": 60000
+        },
+        "L3": {
+          "min_components_or_faces": [
+            21,
+            60001
+          ]
+        }
+      },
+      "pre_download_difficulty": "pending_mesh_audit",
+      "candidate_category_count_each": 8,
+      "empirical_final_grade": "determine_after_mesh_audit; no predownload grade"
+    }
+  },
+  "version": "v2",
+  "pilot_download_budget_gb": 1.5,
+  "stage2_mode": "bounded_pilot_only",
+  "final_test_freeze": false
+}

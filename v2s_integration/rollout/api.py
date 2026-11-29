@@ -1,4 +1,4 @@
-"""Bounded native API reconstruction using immutable history.
+"""Bounded native API reconstruction with an auditable observation policy.
 
 Run against a versioned source snapshot with ``python -m v2s_integration.rollout.api``.
 Credentials are read from an external file and never included in request artifacts.
@@ -64,10 +64,11 @@ def collect(env, *, output, model, protocol, base_url, key, effort=None,
     try:
         env.reset(seed=0)
         context = APIContext(env, system_prompt=native_system(env.system_prompt))
+        status['context_policy'] = context.observation_policy
         tools, aliases = tools_for_api(env.model_tools)
         for step in range(1, env.max_steps + 1):
             def prepare():
-                return api_payload(context.messages, tools, model=model, protocol=protocol,
+                return api_payload(context.request_messages(env), tools, model=model, protocol=protocol,
                     max_output_tokens=env.max_output_tokens, cache_key=cache_key, effort=effort, parameters=parameters)
             payload = prepare()
             checkpointed = False

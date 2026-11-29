@@ -1,13 +1,14 @@
-"""Append-only API history, independent of training prompt/token packing.
+"""Native API history with a versioned observation policy.
 
-Keep the bytes of previously sent messages intact. Scene changes are JSON Patch
-operations against a versioned snapshot; full states remain in environment logs.
+The archive is append-only. The bounded wire view substitutes historical images
+and attaches selected current observations; native assistant/tool exchanges stay intact.
 """
 import base64
 import copy
 import hashlib
 import json
 from pathlib import Path
+from v2s_integration.envs.render_slots import sync_public_render_slots
 
 
 def canonical(value):
@@ -69,10 +70,39 @@ in history; no new image means reuse the previous observation. Tool errors can s
 partially change the scene; trust scene_patch. Issue exactly one native function
 call per decision. Do not encode tool calls in XML or Markdown.'''
 
+APPEND_ONLY_POLICY = 'append_only_snapshot_delta_v1'
+BOUNDED_OBSERVATION_POLICY = 'latest_render_and_transient_tool_v1'
+BOUNDED_CONTEXT_RULES = '''API context protocol: the initial public_scene_state is a snapshot.
+Later scene_patch entries are JSON Patch operations applied in order to that snapshot.
+An unchanged scene_version means no scene change. Historical observation images are
+replaced by placeholders; the latest selected renders are attached at the end. A tool
+inspection image is visible only for the immediately next decision; its structured
+result and crop IDs remain in history. Tool errors can partially change the scene;
+trust scene_patch. Issue exactly one native function call per decision. For several
+reference regions use ONE reference_inspect_batch call with items, rather than
+multiple reference_crop calls. Do not encode tool calls in XML or Markdown.'''
+
 
 class APIContext:
     def __init__(self, env, *, system_prompt=None):
-        self.system = (system_prompt or env.system_prompt) + '\n' + CONTEXT_RULES
+        names = {t['function']['name'] for t in getattr(env, 'model_tools', [])}
+        self.image_inspection = 'image.inspect_batch' in names
+        has_batch_tool = self.image_inspection or 'reference.inspect_batch' in names
+        default = BOUNDED_OBSERVATION_POLICY if has_batch_tool else APPEND_ONLY_POLICY
+        self.observation_policy = getattr(env, 'task', {}).get('api_observation_policy', default)
+        if self.observation_policy not in {APPEND_ONLY_POLICY, BOUNDED_OBSERVATION_POLICY}:
+            raise ValueError('Unsupported API observation policy')
+        if self.observation_policy == BOUNDED_OBSERVATION_POLICY and len(env.reference_refs) > 2:
+            raise ValueError('Bounded observation policy supports at most two public reference images')
+        rules = BOUNDED_CONTEXT_RULES if self.observation_policy == BOUNDED_OBSERVATION_POLICY else CONTEXT_RULES
+        if self.image_inspection or 'reference.inspect_batch' not in names:
+            rules = rules.replace('For several\nreference regions use ONE reference_inspect_batch call with items, rather than\nmultiple reference_crop calls. ', '')
+        elif self.observation_policy == APPEND_ONLY_POLICY:
+            rules += '\nFor several regions use one reference_inspect_batch call with items, not parallel crop calls.'
+        if self.image_inspection:
+            rules += ('\nUse image_inspect_batch to inspect reference IDs and currently shown render image IDs '
+                      'together. render:latest selects the most recent public render.')
+        self.system = (system_prompt or env.system_prompt) + '\n' + rules
         self.reference = {'role': 'user', 'content': image_content(env.task_prompt, env.reference_refs)}
         self.seen_images = set()
         self.scene = copy.deepcopy(env.public_state)
@@ -82,6 +112,40 @@ class APIContext:
                          self._snapshot(env.initial_images)]
         if getattr(env, 'backend_repair_notice', None):
             self.messages.append({'role': 'user', 'content': env.backend_repair_notice})
+
+    def request_messages(self, env):
+        """Select at most 2 references + 2 renders + 1 transient tool image.
+
+        Preserve the native archive and every tool exchange. Only user observation
+        images change in this explicit wire policy, so old image prefixes are not
+        claimed to remain cache-identical.
+        """
+        if self.observation_policy == APPEND_ONLY_POLICY:
+            if self.image_inspection:
+                sync_public_render_slots(env)
+            return self.messages
+        from v2s_integration.agent.context_policy import observation_label, select_observations
+        if self.steps != len(env.turns):
+            raise ValueError('API history and environment decisions differ')
+        _, sources, selected, manifest = select_observations(env)
+        if self.image_inspection:
+            sync_public_render_slots(env, sources, selected)
+        messages = copy.deepcopy(self.messages)
+        for message in messages[2:]:
+            if message['role'] != 'user' or not isinstance(message['content'], list):
+                continue
+            message['content'] = [
+                {'type': 'text', 'text': '[Historical observation image omitted; see current selected observations.]'}
+                if part['type'] == 'image_url' else part for part in message['content']]
+        refs = []
+        for source in sources.values():
+            if source['source_id'] in selected:
+                refs.append({**source['ref'], 'label': observation_label(source)})
+        if len(refs) > 3:
+            raise ValueError('Bounded observation policy exceeded three observation slots')
+        messages.append({'role': 'user', 'content': image_content('Current selected observations', refs)})
+        self.observation_manifest = manifest
+        return messages
 
     def _snapshot(self, refs, summary=None):
         state = {'scene_version': self.version, 'public_scene_state': self.scene}

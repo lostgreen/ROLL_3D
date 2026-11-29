@@ -254,6 +254,9 @@ class ReconstructionEnv:
             call = parse_action(raw, self.step_count, self.session.registry)
             if self.profile_tool_names is not None and call.name not in self.profile_tool_names:
                 raise ValueError('Tool not allowed by the active context profile: ' + call.name)
+            if call.name == 'image.inspect_batch' and self.session.registry.permitted(call.name):
+                from v2s_integration.envs.render_slots import sync_public_render_slots
+                sync_public_render_slots(self)
             result, log = execute_validated(self.session, call.name, call.arguments)
         except ValueError as exc:
             result = ToolResult(str(exc), status='rejected', error_type='invalid_action')

@@ -1,0 +1,87 @@
+{
+  "case_id": "GEO-01",
+  "status": "candidate",
+  "protocol_track": "C",
+  "source_history_id": null,
+  "state_hash": "16c962b0cb174cd130d732bcbc5944bf91f7202f6956599e44a3100f30650e31",
+  "history_hash": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+  "target": "右侧过道梯子有一根踏步偏离了两根侧杆所在的平面。修复踏步与侧杆的连接，保留其它部分。",
+  "reference_type": "personal_photo",
+  "oracle_type": "controlled_perturbation",
+  "tool_schema_version": "991390f98d737b9ab2f8b956f4382e06cc17e09712808b1b0c87775fdb82c00e",
+  "system_prompt_version": "95f588d2385f73a188ae2fa81b8642fe9f85841131ccb60414e0a00e076db075",
+  "allowed_actions": [
+    "execute_blender_code",
+    "finish",
+    "reference.crop",
+    "render_scene_view",
+    "scene.list_objects"
+  ],
+  "metric_version": "actual_blend_local_geometry_v1",
+  "public_files": [],
+  "evaluation_camera_hash": "d4cea172d2f3fd58e5eff42aa9a681819613a4cc355dcead7546f2d2f70eef65",
+  "split": "development_state_pilot",
+  "source_model": "Qwen3.8-Max",
+  "evaluated_model": "Qwen3.5-9B",
+  "metric_sanity": {
+    "status": "passed",
+    "kind": "rendered_state_controls",
+    "evidence_sha256": "33ea1a0bcf930f8211a05763fdb7a864fac9c239ea3feca7f9bcff7adc5b7cc1"
+  },
+  "annotation_review": {
+    "approved": true,
+    "type": "agent_dual_review_known_perturbation",
+    "is_user_human_gt": false
+  },
+  "candidate_note": "Remote case frozen and independently verified against 9 actual control scores, 3 public audits and actual runtime schema/system/task/pixels. This local mirror omits .blend assets, remains non-runnable candidate. Local geometry preserving target shape/non-target structure only.",
+  "source_condition": "geometry_hint",
+  "ready_for_hint": false,
+  "public_instruction": "右侧过道梯子有一根踏步偏离了两根侧杆所在的平面。修复踏步与侧杆的连接，保留其它部分。",
+  "observation_camera": "PublicCamera0",
+  "source_snapshot_step": 5,
+  "metric_definition": {
+    "primary": "actual_rung_rail_contact_gap",
+    "higher_is_better": true,
+    "supported_scope": "local edits preserving target component shapes and all non-target geometry",
+    "invalid_handling": "valid=false for collateral changes; unscorable=true for ambiguous/missing/topology-rewritten target; no improvement credit",
+    "whole_scene_reconstruction_quality": false
+  },
+  "visual_review": {
+    "status": "passed_local_control_salience",
+    "reviewers": [
+      "capability_bench_agent",
+      "owner_agent"
+    ]
+  },
+  "source_condition_note": "Real geometry_hint source is shared Track C S0; not historical hint-gain evidence; model receives no past history.",
+  "adapter_regression": {
+    "status": "passed_independently_verified",
+    "source": "phase9",
+    "controls": 3
+  },
+  "public_state_audit": {
+    "status": "passed_independently_verified",
+    "evidence_sha256": "c5e7c381b24910c3bb662e20d8f03a588dab65fff4b308804562c3f4cf9060b7"
+  },
+  "local_package_complete": false,
+  "remote_execution_status": "frozen_verified",
+  "remote_case_sha256": "0c9ff591d7ae0aecb17d06dce2ea17c4b56d1b1473c8a914842bcb3facfd65f4",
+  "remote_public_files": [
+    {
+      "path": "public_state.blend",
+      "sha256": "16c962b0cb174cd130d732bcbc5944bf91f7202f6956599e44a3100f30650e31"
+    },
+    {
+      "path": "reference.jpg",
+      "sha256": "b421724ccf96e9a21228f7699fbe76d9ec19d352c6afaa4ea0d760e6bd322666"
+    },
+    {
+      "path": "history.json",
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    {
+      "path": "task.txt",
+      "sha256": "b554002d78b207c46a0d7795f327aada69dda97968deb408573be09ec2dd0ee5"
+    }
+  ]
+}

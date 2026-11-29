@@ -26,12 +26,16 @@ class RunSession:
         if task_spec.tool_profile == "adaptive" or generation_backend is not None:
             self.scene = SceneProvider(self.artifacts, mcp)
             self.scene.register(self.registry)
+            from tools.perception import register_perception
+            register_perception(self.registry, self.scene)
         self.generation = None
         # One run-local map: newly observed crops are immediately available to generation.
         references = dict(reference_images or {})
+        self.public_render_slots = {}
         if references:
             from tools.reference import ReferenceProvider
-            ReferenceProvider(self.artifacts, references, segmentation_backend).register(self.registry)
+            ReferenceProvider(self.artifacts, references, segmentation_backend,
+                              render_slots=self.public_render_slots).register(self.registry)
         if generation_backend is not None:
             from tools.hunyuan import HunyuanProvider
             self.generation = HunyuanProvider(self.artifacts, generation_backend, references, budget=self.budget)
