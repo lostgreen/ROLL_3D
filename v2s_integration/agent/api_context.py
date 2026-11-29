@@ -6,8 +6,10 @@ and attaches selected current observations; native assistant/tool exchanges stay
 import base64
 import copy
 import hashlib
+import io
 import json
 from pathlib import Path
+from v2s_integration.agent.tool_names import api_tool_name, format_api_tool_names
 from v2s_integration.envs.render_slots import sync_public_render_slots
 
 
@@ -78,9 +80,7 @@ An unchanged scene_version means no scene change. Historical observation images 
 replaced by placeholders; the latest selected renders are attached at the end. A tool
 inspection image is visible only for the immediately next decision; its structured
 result and crop IDs remain in history. Tool errors can partially change the scene;
-trust scene_patch. Issue exactly one native function call per decision. For several
-reference regions use ONE reference_inspect_batch call with items, rather than
-multiple reference_crop calls. Do not encode tool calls in XML or Markdown.'''
+trust scene_patch. Issue exactly one native function call per decision. Do not encode tool calls in XML or Markdown.'''
 
 
 class APIContext:
@@ -92,17 +92,14 @@ class APIContext:
         self.observation_policy = getattr(env, 'task', {}).get('api_observation_policy', default)
         if self.observation_policy not in {APPEND_ONLY_POLICY, BOUNDED_OBSERVATION_POLICY}:
             raise ValueError('Unsupported API observation policy')
-        if self.observation_policy == BOUNDED_OBSERVATION_POLICY and len(env.reference_refs) > 2:
-            raise ValueError('Bounded observation policy supports at most two public reference images')
         rules = BOUNDED_CONTEXT_RULES if self.observation_policy == BOUNDED_OBSERVATION_POLICY else CONTEXT_RULES
-        if self.image_inspection or 'reference.inspect_batch' not in names:
-            rules = rules.replace('For several\nreference regions use ONE reference_inspect_batch call with items, rather than\nmultiple reference_crop calls. ', '')
-        elif self.observation_policy == APPEND_ONLY_POLICY:
-            rules += '\nFor several regions use one reference_inspect_batch call with items, not parallel crop calls.'
         if self.image_inspection:
-            rules += ('\nUse image_inspect_batch to inspect reference IDs and currently shown render image IDs '
-                      'together. render:latest selects the most recent public render.')
-        self.system = (system_prompt or env.system_prompt) + '\n' + rules
+            rules += ('\nUse image.inspect_batch for reference IDs and currently shown render IDs. '
+                      'render:latest selects the most recent public render.')
+        elif 'reference.inspect_batch' in names:
+            rules += '\nUse one reference.inspect_batch call for several reference regions.'
+        aliases = {api_tool_name(name): name for name in names}
+        self.system = format_api_tool_names((system_prompt or env.system_prompt) + '\n' + rules, aliases)
         self.reference = {'role': 'user', 'content': image_content(env.task_prompt, env.reference_refs)}
         self.seen_images = set()
         self.scene = copy.deepcopy(env.public_state)
@@ -114,7 +111,7 @@ class APIContext:
             self.messages.append({'role': 'user', 'content': env.backend_repair_notice})
 
     def request_messages(self, env):
-        """Select at most 2 references + 2 renders + 1 transient tool image.
+        """Select public observations within the configured image capacity.
 
         Preserve the native archive and every tool exchange. Only user observation
         images change in this explicit wire policy, so old image prefixes are not
@@ -141,8 +138,6 @@ class APIContext:
         for source in sources.values():
             if source['source_id'] in selected:
                 refs.append({**source['ref'], 'label': observation_label(source)})
-        if len(refs) > 3:
-            raise ValueError('Bounded observation policy exceeded three observation slots')
         messages.append({'role': 'user', 'content': image_content('Current selected observations', refs)})
         self.observation_manifest = manifest
         return messages
@@ -154,21 +149,35 @@ class APIContext:
                                    'reason': 'explicit_context_budget_boundary'}
         return {'role': 'user', 'content': image_content(canonical(state), refs, self.seen_images)}
 
-    def append(self, original, turn):
+    def append(self, original, turn, *, discarded_reply=False):
         if turn['step'] != self.steps + 1:
             raise ValueError('Append exactly once, in execution order')
         replay = {k: copy.deepcopy(original[k]) for k in (
             'role', 'content', 'tool_calls', 'reasoning', 'reasoning_content',
             'reasoning_summary', '_responses_output') if k in original}
         feedback = copy.deepcopy(turn['feedback'])
-        feedback['text'] = feedback.get('text', '')[:8000]
-        calls = original.get('tool_calls') or []
+        # The following snapshot/delta already reports exactly this object list. Other
+        # tool output stays whole, including JSON and stdout with multiple sections.
+        if feedback.get('tool_name') == 'scene.list_objects':
+            body = feedback.get('text', '').removeprefix('Code executed successfully:').strip()
+            try:
+                listed = json.loads(body)
+            except ValueError:
+                listed = None
+            if isinstance(listed, dict) and isinstance(listed.get('objects'), list) and listed == turn['scene_state']:
+                feedback['text'] = canonical({'object_count': len(listed['objects']),
+                    'objects_source': 'Current public scene state (initial snapshot + subsequent scene_patch updates).'})
+
+        calls = [] if discarded_reply else (original.get('tool_calls') or [])
         if len(calls) > 1 and turn.get('call') is not None:
             raise ValueError('Multiple calls must all be rejected before recording feedback')
         ids = [c['id'] for c in calls]
         if len(set(ids)) != len(ids) or any(not i for i in ids):
             raise ValueError('Native tool call IDs must be unique and nonempty')
-        block = [replay]
+        block = [] if discarded_reply else [replay]
+        if discarded_reply:
+            feedback.update(text='The preceding reply was truncated. No tool was executed. '
+                                 'Provide a shorter complete native function call.', error_type='output_truncated')
         if calls:
             # Resolve every native call, including rejected multi-call responses.
             for call in calls:
@@ -190,23 +199,36 @@ class APIContext:
         self.steps, self.seen_images = turn['step'], seen
 
     def checkpoint(self, env):
-        """Explicit lossy boundary: current snapshot + bounded action ledger.
+        """Explicit lossy boundary: current snapshot + complete action ledger.
 
         Called only after an entire tool exchange. The caller records the boundary;
         a snapshot that still exceeds the budget is rejected, never silently sent.
         """
         self.seen_images = set()
         self.messages = [{'role': 'system', 'content': self.system}, copy.deepcopy(self.reference),
-                         self._snapshot(env.current_images, self.events[-32:])]
+                         self._snapshot(env.current_images, self.events)]
         if getattr(env, 'backend_repair_notice', None):
             self.messages.append({'role': 'user', 'content': env.backend_repair_notice})
         self.checkpoints += 1
 
 
 def api_payload(messages, tools, *, model, protocol, max_output_tokens, cache_key,
-                effort=None, parameters=None):
+                effort=None, parameters=None, replay_reasoning=False, image_format='png', stream=True):
     """Encode native replay without reconstructing or renumbering returned items."""
     messages = copy.deepcopy(messages)
+    if image_format not in ('png', 'jpeg'):
+        raise ValueError('image_format must be png or jpeg')
+    if image_format == 'jpeg':
+        from PIL import Image
+        for message in messages:
+            parts = message.get('content')
+            for part in parts if isinstance(parts, list) else ():
+                if part.get('type') == 'image_url' and part['image_url']['url'].startswith('data:image/png;base64,'):
+                    buf = io.BytesIO()
+                    raw = base64.b64decode(part['image_url']['url'].split(',', 1)[1])
+                    with Image.open(io.BytesIO(raw)) as image:
+                        image.convert('RGB').save(buf, format='JPEG', quality=90, optimize=True)
+                    part['image_url']['url'] = 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode()
     if protocol == 'responses':
         items = []
         for message in messages[1:]:
@@ -242,13 +264,18 @@ def api_payload(messages, tools, *, model, protocol, max_output_tokens, cache_ke
         for message in messages:
             message.pop('_responses_output', None)
             message.pop('reasoning_summary', None)
+            if not replay_reasoning:
+                message.pop('reasoning_content', None)
+                message.pop('reasoning', None)
         payload = {'model': model, 'messages': messages, 'tools': copy.deepcopy(tools),
-                   'max_tokens': max_output_tokens, 'stream_options': {'include_usage': True}}
+                   'max_tokens': max_output_tokens}
+        if stream:
+            payload['stream_options'] = {'include_usage': True}
         if effort is not None:
             payload['reasoning_effort'] = effort
     else:
         raise ValueError('Unsupported API protocol')
-    payload.update(tool_choice='auto', parallel_tool_calls=False, stream=True, prompt_cache_key=cache_key)
+    payload.update(tool_choice='auto', parallel_tool_calls=False, stream=stream, prompt_cache_key=cache_key)
     if parameters:
         if payload.keys() & parameters.keys():
             raise ValueError('Provider extras cannot overwrite core request fields')
@@ -256,7 +283,7 @@ def api_payload(messages, tools, *, model, protocol, max_output_tokens, cache_ke
     return payload
 
 
-def check_budget(payload, *, max_text_bytes=100000, max_wire_bytes=4000000, max_images=12):
+def check_budget(payload, *, max_text_bytes=None, max_wire_bytes=None, max_images=None):
     """Final-payload guard, not a claim of exact provider tokenization.
 
     Counts opaque reasoning and tool schemas after native conversion, and images
@@ -283,6 +310,9 @@ def check_budget(payload, *, max_text_bytes=100000, max_wire_bytes=4000000, max_
     strip(reduced)
     metrics = {'text_bytes': len(canonical(reduced).encode()),
                'wire_bytes': len(json.dumps(payload, ensure_ascii=False).encode()), 'images': images}
-    if metrics['text_bytes'] > max_text_bytes or metrics['wire_bytes'] > max_wire_bytes or images > max_images:
+    if max_text_bytes is not None and metrics['text_bytes'] > max_text_bytes:
+        metrics['warnings'] = ['text_bytes_above_configured_threshold']
+    if ((max_wire_bytes is not None and metrics['wire_bytes'] > max_wire_bytes)
+            or (max_images is not None and images > max_images)):
         raise ValueError('Final API payload exceeds budget: ' + canonical(metrics))
     return metrics

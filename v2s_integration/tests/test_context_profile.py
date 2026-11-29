@@ -23,8 +23,9 @@ class RenderingMCP(MCP):
         result = super().call_tool_rich(name, args)
         code = args.get('code', '')
         if name == 'execute_blender_code' and 'bpy.ops.render.render(write_still=True)' in code:
-            path = ast.literal_eval(re.search(r'^s\.render\.filepath=(.+)$', code, re.M).group(1))
-            Image.new('RGB', (640, 480), 'blue').save(path)
+            path = ast.literal_eval(re.search(r'^\s*s\.render\.filepath=(.+)$', code, re.M).group(1))
+            dims = [int(re.search(r's\.render\.resolution_' + axis + r'=(\d+)', code).group(1)) for axis in ('x','y')]
+            Image.new('RGB', tuple(dims), 'blue').save(path)
         return result
 
 
@@ -36,7 +37,7 @@ def profile_inputs(tmp_path):
         Image.new('RGB', (32, 32), ('red', 'green')[n]).save(path)
         paths.append(path)
     task = {'id': 'context-profile', 'group': 'blender',
-            'budget': {'max_agent_steps': 8, 'max_tool_calls': 8},
+            'budget': {'max_agent_steps': 8, 'max_tool_calls': 8}, 'visible_tools': [*sorted(PROFILE_TOOLS),'scene.set_transform'],
             'references': [{'id': f'ref:{n}', 'image': str(path)} for n, path in enumerate(paths)],
             'observation_camera': 'ConfiguredCamera', 'instruction': 'Build the public room.',
             'public_camera_protocol': {'cameras': [{'name': 'CameraA'}, {'name': 'CameraB'}]},
@@ -102,7 +103,7 @@ def test_profile_renderer_matches_teacher_active_camera_protocol(profile_inputs,
                    if name == 'execute_blender_code' and 'bpy.ops.render.render(write_still=True)' in args.get('code', '')]
         assert len(scripts) == 1
         source = scripts[0]
-        for text in ['if s.camera is None:', 's.render.engine="CYCLES"', 's.cycles.device="CPU"',
+        for text in ['chosen is None', 's.render.engine="CYCLES"', 's.cycles.device="CPU"',
                      's.cycles.samples=12', 's.cycles.seed=20261120', 's.cycles.use_denoising=True',
                      's.render.threads=4', 's.render.resolution_x=640', 's.render.resolution_y=480']:
             assert text in source
@@ -163,3 +164,69 @@ def test_profile_cannot_change_parameters_add_tools_or_load_history(profile_inpu
         mutate(invalid)
         with pytest.raises(ValueError):
             load_context_profile(invalid)
+
+
+def test_edit_profile_accepts_registered_tool_single_ref_and_rectangular_camera(profile_inputs, tmp_path, monkeypatch):
+    task, task_path, profile = profile_inputs
+    task['references'] = task['references'][:1]
+    task.pop('visible_tools')
+    task['perception_profile'] = 'active_3d_v1'
+    task.pop('public_camera_protocol')
+    repo_session = create_session(task, MCP(), tmp_path / 'new_tool',
+                                  {'ref:0': task['references'][0]['image']})
+    profile.update(tools=[t for t in model_tools(repo_session) if t['function']['name'] == 'image.inspect_batch'],
+                   allow_camera_light_edits=False, task_prompt_mode='public_instruction',
+                   render_mode={'method':'active_camera', 'width':128, 'height':96}, max_images=4)
+    task_path.write_text(json.dumps(task))
+    env = start_env(tmp_path, monkeypatch, task_path, profile)
+    try:
+        assert [t['function']['name'] for t in env.model_tools] == ['image.inspect_batch']
+        assert env.task_prompt == task['instruction'] and not env.allow_camera_light_edits
+        assert len(env.reference_refs) == 1 and env.max_images == 4
+        with Image.open(env.initial_images[0]['path']) as im:
+            assert im.size == (128, 96)
+    finally:
+        env.close()
+
+
+def test_local_edit_preserves_geometry_in_start_and_reset(profile_inputs, tmp_path, monkeypatch):
+    task, path, _ = profile_inputs
+    task.update(allow_initial_geometry=True, initial_blend='room.blend', allow_camera_light_edits=True)
+    path.write_text(json.dumps(task))
+    env = ReconstructionEnv(path,tmp_path/'edit',max_steps=67)
+    startup = []
+    monkeypatch.setattr(env,'_code', startup.append)
+    env._load_initial_scene()
+    assert 'room.blend' in startup[0] and 'bpy.data.objects.remove' not in startup[0]
+    monkeypatch.undo()
+    monkeypatch.setattr(env,'_start',lambda:setattr(env,'mcp',RenderingMCP()))
+    monkeypatch.setattr(env,'_scene',lambda: {'objects':[{'name':'KeepChair'}]})
+    try:
+        env.reset()
+        assert 'KeepChair' in env.task_prompt and 'Keep existing objects' in env.task_prompt
+        assert 'Empty geometry' not in env.system_prompt and env.allow_camera_light_edits
+        assert env.session.budget.limits.max_agent_steps == 67
+    finally:
+        env.close()
+    empty = ReconstructionEnv(path, tmp_path/'empty', allow_initial_geometry=False)
+    before=[]
+    monkeypatch.setattr(empty,'_code',before.append)
+    empty._load_initial_scene()
+    assert 'bpy.data.objects.remove' in before[0]
+
+
+def test_frozen_v2_selector_still_replays_its_published_image_policy(profile_inputs, tmp_path):
+    from v2s_integration.agent.context_policy import NOV22_SELECTOR, NOV28_SELECTOR
+    from v2s_integration.agent.observation_format import observation_contract
+    from v2s_integration.tests.test_context_policy import environment, image, turn
+    _, _, profile = profile_inputs
+    profile.update(policy_version='raw_cot_context_v2', observation_format=observation_contract())
+    env = environment(tmp_path)
+    env.turns = [turn(1,tool='scene.list_objects',images=[image(tmp_path, 'aux')])]
+    for fingerprint, included in [(NOV22_SELECTOR, False), (NOV28_SELECTOR, True)]:
+        profile['observation_format']['context_sources']['context_policy.py'] = fingerprint
+        env.context_profile = load_context_profile(profile)
+        assert ('aux' in [r['label'] for r in build_messages(env)[2]]) == included
+    profile['observation_format']['context_sources']['context_policy.py'] = 'unknown'
+    with pytest.raises(ValueError, match='hash mismatch'):
+        load_context_profile(profile)

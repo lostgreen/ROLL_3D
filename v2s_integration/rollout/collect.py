@@ -21,8 +21,8 @@ def validate_args(args):
         raise ValueError('--num-gpus must be an integer in [1, 8]')
     if not 0 <= args.gpu < num_gpus:
         raise ValueError('--gpu must be a physical device index below --num-gpus')
-    if not 1 <= args.steps <= 40:
-        raise ValueError('--steps must be in [1, 40]')
+    if type(args.steps) is not int or args.steps < 1:
+        raise ValueError('--steps must be a positive integer')
     if args.context <= args.output_tokens or min(args.output_tokens, args.episodes, args.max_images) < 1:
         raise ValueError('Positive budgets/episodes/images and context > output tokens are required')
     if not 0 < args.memory_utilization < 1:
@@ -114,7 +114,7 @@ def run(args):
         'max_model_len': args.context, 'enable_prefix_caching': False,
         'max_num_seqs': 1, 'limit_mm_per_prompt': {'image': args.max_images}}}
     template = environment_config(args.task, out / 'episodes', max_steps=args.steps,
-                                  max_output_tokens=args.output_tokens)
+                                  max_output_tokens=args.output_tokens, max_images=args.max_images)
     cfg.custom_envs = {'Reconstruction': template}
     env_manager_cfg = {'max_env_num_per_worker': 1, 'num_env_groups': 1, 'group_size': 1,
                        'tags': ['Reconstruction'], 'num_groups_partition': [1], 'format_penalty': 0.}
@@ -155,7 +155,7 @@ def run(args):
             extra_data_provider=get_extra_data_provider(args.model, processor=processor))
         manager.llm_proxy = SeededPolicyProxy(manager.llm_proxy, manager)
         seed_policy = {'engine_initialization_seed': args.seed_start,
-                       'per_request_sampling_seed': 'episode_seed * 1000 + zero_based_turn',
+                       'per_request_sampling_seed': f'episode_seed * {max(args.steps, 1000)} + zero_based_turn',
                        'sampling_seed_supported': True,
                        'note': 'Paired seeds do not guarantee identical outputs across different tool prompts'}
         write_json(out / 'collection_config.json', {

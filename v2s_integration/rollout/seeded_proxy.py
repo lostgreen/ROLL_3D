@@ -2,10 +2,10 @@
 import json
 
 
-def sampling_seed(episode_seed, turn):
-    if episode_seed < 0 or not 0 <= turn < 40:
-        raise ValueError('Expected a nonnegative episode seed and a turn in [0, 39]')
-    return episode_seed * 1000 + turn
+def sampling_seed(episode_seed, turn, max_steps=1000):
+    if episode_seed < 0 or turn < 0 or turn >= max_steps:
+        raise ValueError('Expected a nonnegative seed and a turn inside the configured decision budget')
+    return episode_seed * max(1000, max_steps) + turn
 
 
 class SeededPolicyProxy:
@@ -16,7 +16,8 @@ class SeededPolicyProxy:
         self.manager = manager
 
     def generate(self, messages, lm_input, generation_config):
-        seed = sampling_seed(self.manager.sampling_episode_seed, self.manager.env.step_count)
+        seed = sampling_seed(self.manager.sampling_episode_seed, self.manager.env.step_count,
+                             self.manager.env.max_steps)
         config = {**generation_config, 'seed': seed}
         (self.manager.request_dir / 'sampling_seed.json').write_text(json.dumps({
             'episode_seed': self.manager.sampling_episode_seed,

@@ -18,7 +18,8 @@ def args(**changes):
 
 def test_study_config_validation():
     validate_args(args())
-    for changes in ({'steps': 41}, {'steps': 0}, {'gpu': 8}, {'output_tokens': 0},
+    validate_args(args(steps=1020))
+    for changes in ({'steps': True}, {'steps': 0}, {'gpu': 8}, {'output_tokens': 0},
                     {'context': 8192}, {'max_images': 0}, {'episodes': 0}, {'seed_start': -1}):
         with pytest.raises(ValueError):
             validate_args(args(**changes))
@@ -47,7 +48,7 @@ def test_seed_pairing_reaches_native_proxy_and_is_recorded(tmp_path):
     calls = []
     delegate = SimpleNamespace(generate=lambda **kw: calls.append(kw) or 'response')
     original = {'temperature': .7}
-    manager = SimpleNamespace(sampling_episode_seed=42, env=SimpleNamespace(step_count=3), request_dir=tmp_path)
+    manager = SimpleNamespace(sampling_episode_seed=42, env=SimpleNamespace(step_count=3, max_steps=25), request_dir=tmp_path)
     proxy = SeededPolicyProxy(delegate, manager)
     assert proxy.generate([], 'native-data', original) == 'response'
     assert calls[0]['generation_config']['seed'] == 42003
@@ -57,6 +58,7 @@ def test_seed_pairing_reaches_native_proxy_and_is_recorded(tmp_path):
     manager.sampling_episode_seed = 43
     proxy.generate([], 'native-data', original)
     assert calls[-1]['generation_config']['seed'] == 43003
+    assert sampling_seed(42, 1000, 1020) < sampling_seed(43, 0, 1020)
     assert len({sampling_seed(s, t) for s in range(42, 50) for t in range(40)}) == 320
 
 

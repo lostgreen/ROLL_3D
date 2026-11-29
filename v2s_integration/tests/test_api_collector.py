@@ -24,6 +24,7 @@ class Environment:
         self.closed = False
 
     def step(self, action):
+        self.last_action = action
         turn = {'step': len(self.turns) + 1, 'call': {'name': 'scene.list_objects'},
                 'feedback': {'text': 'observed', 'status': 'success'}, 'scene_images': [], 'tool_images': []}
         self.turns.append(turn)
@@ -39,7 +40,7 @@ class Environment:
 class CollectorTests(unittest.TestCase):
     def run_fixture(self, reasoning='', finish='tool_calls'):
         requests = []
-        def invoke(base, key, payload, folder):
+        def invoke(base, key, payload, folder, **settings):
             requests.append(copy.deepcopy(payload))
             number = len(requests)
             message = {'role': 'assistant', 'content': '', 'tool_calls': [{'id': f'c{number}', 'type': 'function',
@@ -61,19 +62,22 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(requests[0]['prompt_cache_key'], requests[1]['prompt_cache_key'])
         self.assertEqual(len(env.turns), 2)
 
-    def test_oversized_history_has_explicit_checkpoint(self):
+    def test_oversized_history_records_warning_without_checkpoint(self):
         status, requests, _ = self.run_fixture(reasoning='x' * 8000)
         self.assertEqual(status['status'], 'finished')
-        self.assertTrue(status['records'][1]['checkpointed'])
-        self.assertEqual(status['records'][1]['checkpoints'], 1)
-        self.assertNotIn('x' * 8000, str(requests[1]))
-        self.assertIn('explicit_context_budget_boundary', str(requests[1]))
+        self.assertFalse(status['records'][1]['checkpointed'])
+        self.assertEqual(status['records'][1]['checkpoints'], 0)
+        self.assertIn('x' * 8000, str(requests[1]))
+        self.assertIn('text_bytes_above_configured_threshold', status['records'][1]['budget']['warnings'])
 
     def test_incomplete_output_never_executes(self):
         status, requests, env = self.run_fixture(finish='length')
-        self.assertEqual(status['status'], 'failed')
-        self.assertEqual(len(requests), 1)
-        self.assertEqual(env.turns, [])
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(len(env.turns), 2)
+        self.assertNotIn('<tool_call>', env.last_action)
+        self.assertNotIn('function_call_output', str(requests[1]['input']))
+        self.assertIn('output_truncated', str(requests[1]['input']))
+        self.assertEqual(status['records'][0]['error'], 'output_truncated')
 
 
 if __name__ == '__main__':

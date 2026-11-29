@@ -40,7 +40,7 @@ def test_batch_image_expires_but_native_calls_reasoning_and_results_remain(tmp_p
         before = copy.deepcopy(context.messages)
         messages = context.request_messages(env)
         assert context.messages == before
-        payload = api_payload(messages, [], model='offline', protocol=protocol, cache_key='batch', max_output_tokens=128)
+        payload = api_payload(messages, [], model='offline', protocol=protocol, cache_key='batch', max_output_tokens=128, replay_reasoning=True)
         check_budget(payload, max_images=5)
         urls = [part['image_url']['url'] for message in messages if isinstance(message.get('content'), list)
                 for part in message['content'] if part['type'] == 'image_url']
@@ -66,9 +66,12 @@ def test_batch_image_expires_but_native_calls_reasoning_and_results_remain(tmp_p
                 for p in m['content'] if p['type'] == 'image_url']) == 5
 
 
-def test_bounded_image_policy_refuses_more_than_two_reference_slots(tmp_path):
+def test_bounded_image_policy_accepts_three_reference_slots(tmp_path):
     env = environment(tmp_path)
     env.reference_refs.append(image(tmp_path, 'third_reference'))
     env.model_tools = [{'function': {'name': 'reference.inspect_batch'}}]
-    with pytest.raises(ValueError, match='at most two'):
-        APIContext(env)
+    ctx = APIContext(env)
+    messages = ctx.request_messages(env)
+    assert sum(p['type'] == 'image_url' for m in messages if isinstance(m['content'], list)
+               for p in m['content']) <= 5
+    assert len([p for p in messages[1]['content'] if p['type'] == 'image_url']) == 3

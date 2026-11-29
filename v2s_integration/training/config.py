@@ -5,7 +5,7 @@ MANAGER = 'v2s_integration.rollout.manager.ReconstructionManager'
 
 
 def environment_config(task_manifest, output_root, max_steps=40, max_output_tokens=8192,
-                       *, training=False, reward_function=None, training_target='reasoning_and_action'):
+                       *, max_images=None, allow_initial_geometry=None, training=False, reward_function=None, training_target='reasoning_and_action'):
     if training and not reward_function:
         raise ValueError('Training requires an explicit reward_function')
     if training_target != 'reasoning_and_action':
@@ -15,6 +15,7 @@ def environment_config(task_manifest, output_root, max_steps=40, max_output_toke
             'agent_system_template': '', 'pre_step_template': '', 'next_step_template': '',
             'env_config': {'task_manifest': str(task_manifest), 'output_root': str(output_root),
                            'max_steps': max_steps, 'max_output_tokens': max_output_tokens,
+                           'max_images': max_images, 'allow_initial_geometry': allow_initial_geometry,
                            'training': training, 'reward_function': reward_function,
                            'training_target': training_target}}
 
@@ -23,7 +24,8 @@ def load_training_config(path, repo):
     from omegaconf import OmegaConf
     patch = OmegaConf.load(path)
     task = dict(patch.pop('task'))
-    max_images = task.pop('max_images', 16)
+    max_images = task.get('max_images', 16)
+    task['max_images'] = max_images
     if 'custom_envs' in patch:
         raise ValueError('Configure the shared environment through task, not custom_envs')
     base = OmegaConf.load(Path(repo) / 'examples/qwen2.5-vl-3B-agentic/agentic_val_sokoban.yaml')

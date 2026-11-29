@@ -188,3 +188,26 @@ def test_manager_budget_failure_records_full_request_without_retrying_shorter_hi
     receipt = json.loads((tmp_path / 'requests/004/context_budget_exceeded.json').read_text())
     assert receipt['prompt_tokens'] == 70 and receipt['omitted_history_turns'] == 0
     assert receipt['history_turns'] == 3 and events[0][0] == ('context_budget_exceeded',)
+
+
+@pytest.mark.parametrize('refs,limit,expected_render_count,expected_crop_count', [
+    (1, 5, 3, 1), (4, 6, 1, 1), (4, 5, 0, 1), (4, 4, 0, 0)])
+def test_dynamic_image_slots_match_student_and_live_tool_registry(tmp_path, refs, limit, expected_render_count, expected_crop_count):
+    from v2s_integration.envs.render_slots import sync_public_render_slots
+    env = environment(tmp_path)
+    env.reference_refs = [image(tmp_path,'reference_'+str(i)) for i in range(refs)]
+    env.max_images = limit
+    env.session = SimpleNamespace(public_render_slots={})
+    env.turns = [turn(i, camera='C'+str(i), images=[image(tmp_path,'render_'+str(i))])
+                 for i in range(1,4)]
+    crop = image(tmp_path,'crop')
+    env.turns.append(turn(4,tool='image.inspect_batch',images=[crop]))
+    _,_,visible,_=build_messages(env)
+    assert len(visible)==refs+expected_render_count+expected_crop_count
+    assert sum(r.get('source_kind')=='render' for r in visible)==expected_render_count
+    sync_public_render_slots(env)
+    slots = {v for k,v in env.session.public_render_slots.items() if k!='render:latest'}
+    assert slots == {r['path'] for r in visible if r.get('source_kind')=='render'}
+    env.max_images=refs-1 or 0
+    with pytest.raises(ValueError,match='max_images'):
+        build_messages(env)

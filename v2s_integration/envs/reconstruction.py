@@ -14,7 +14,7 @@ from PIL import Image
 from v2s_integration.runtime.session import (VENDOR, SCOPES, create_session, execute_validated, model_tools)
 from v2s_integration.agent.actions import parse_action
 from v2s_integration.agent.context_policy import (
-    apply_context_profile, context_profile_sha256, load_context_profile,
+    apply_context_profile, context_profile_sha256, load_context_profile, validate_image_budget, validate_render_mode,
 )
 from v2s_integration.evaluation.rewards import load_reward, evaluate_reward
 from environment.budget import BudgetExceeded
@@ -38,17 +38,41 @@ def blender_json(text):
 class ReconstructionEnv:
     def __init__(self, task_manifest, output_root, max_steps=40, max_output_tokens=8192,
                  reward_function=None, training=False, training_target='reasoning_and_action',
-                 context_profile=None, **kwargs):
+                 context_profile=None, allow_initial_geometry=None, max_images=None, **kwargs):
         self.task = json.loads(Path(task_manifest).read_text())
         if self.task.get('group') not in SCOPES:
             raise ValueError('Manifest must select blender, hunyuan, assets, or mixed')
         self.context_profile = load_context_profile(context_profile)
         self.context_profile_sha256 = context_profile_sha256(self.context_profile) if self.context_profile else None
-        self.allow_camera_light_edits = bool(self.context_profile and self.context_profile['allow_camera_light_edits'])
-        self.profile_tool_names = ({t['function']['name'] for t in self.context_profile['tools']}
-                                   if self.context_profile else None)
-        if not isinstance(max_steps, int) or not 1 <= max_steps <= 40:
-            raise ValueError('max_steps must be in [1, 40]')
+        profile = self.context_profile or {}
+        self.allow_camera_light_edits = profile.get('allow_camera_light_edits', self.task.get('allow_camera_light_edits', False))
+        self.allow_initial_geometry = self.task.get('allow_initial_geometry', False) if allow_initial_geometry is None else allow_initial_geometry
+        for key in ('allow_initial_geometry', 'allow_camera_light_edits'):
+            if type(getattr(self, key)) is not bool:
+                raise ValueError(f'{key} must be boolean')
+        self.max_images = (profile.get('max_images', self.task.get('max_images', 5))
+                           if max_images is None else max_images)
+        validate_image_budget(self.max_images, len(self.task.get('references', [])))
+        self.profile_tool_names = ({t['function']['name'] for t in profile['tools']} if profile else None)
+        if profile and 'visible_tools' not in self.task:
+            self.task['visible_tools'] = [t['function']['name'] for t in profile['tools']]
+        mode = profile.get('render_mode', self.task.get('render_mode', 'inspection'))
+        validate_render_mode(mode)
+        options = dict(mode) if isinstance(mode, dict) else {'method': mode}
+        if options['method'] == 'active_camera_640x480_cycles_v1':
+            options = {'method': 'active_camera', 'width': 640, 'height': 480}
+        size = self.task.get('image_size', 640)
+        if type(size) is not int or size < 1:
+            raise ValueError('image_size must be a positive integer')
+        if type(self.task.get('inspection_cpu_cycles', False)) is not bool:
+            raise ValueError('inspection_cpu_cycles must be boolean')
+        self.render_options = {'width': size, 'height': size, 'engine': 'CYCLES',
+                               'samples': 12 if options['method'] == 'active_camera' else 16,
+                               'threads': 4, 'seed': 20261120, 'denoise': True, **options}
+        if options['method'] == 'inspection' and self.render_options['width'] != self.render_options['height']:
+            raise ValueError('Inspection views are square; use active_camera for rectangular images')
+        if type(max_steps) is not int or max_steps < 1:
+            raise ValueError('max_steps must be a positive integer')
         if not isinstance(max_output_tokens, int) or max_output_tokens <= 0:
             raise ValueError('max_output_tokens must be positive')
         self.max_steps, self.max_output_tokens = max_steps, max_output_tokens
@@ -79,9 +103,22 @@ class ReconstructionEnv:
             env={'BLENDER_PORT': str(port), 'PYTHONPATH': str(VENDOR / 'blender-mcp/src'),
                  'PYTHONDONTWRITEBYTECODE': '1'})
         self.mcp.start()
-        self._code('import bpy\nbpy.ops.wm.open_mainfile(filepath=' + repr(self.task['initial_blend']) + ')\n'
-                   'for obj in list(bpy.data.objects):\n'
-                   ' if obj.type not in {"CAMERA", "LIGHT"}: bpy.data.objects.remove(obj, do_unlink=True)\n')
+        self._load_initial_scene()
+
+    def _load_initial_scene(self):
+        code = 'import bpy\nbpy.ops.wm.open_mainfile(filepath=' + repr(self.task['initial_blend']) + ')\n'
+        if not self.allow_initial_geometry:
+            code += ('for obj in list(bpy.data.objects):\n'
+                     ' if obj.type not in {"CAMERA", "LIGHT"}: bpy.data.objects.remove(obj, do_unlink=True)\n')
+        if self.task.get('inspection_cpu_cycles', False):
+            code += 'bpy.app.driver_namespace["ROLL3D_INSPECTION_CPU_CYCLES"] = True\n'
+        if self.task.get('episode_workdir', False):
+            work = self.episode / 'work'
+            work.mkdir()
+            code += ('import os\nos.chdir(' + repr(str(work)) + ')\n'
+                     'bpy.context.preferences.filepaths.save_version=0\n'
+                     'bpy.ops.wm.save_as_mainfile(filepath=' + repr(str(work / 'working.blend')) + ')\n')
+        self._code(code)
 
     def _code(self, code):
         result = ToolResult.from_legacy(self.mcp.call_tool_rich('execute_blender_code', {'code': code}))
@@ -116,46 +153,97 @@ class ReconstructionEnv:
             'print(json.dumps(sorted(items, key=lambda x: x["name"])))')
         return blender_json(result.text)
 
+    def _camera_observation(self, camera_name=None, *, temporary_if_missing=False):
+        """Render the selected camera; restore scene render/output settings after capture."""
+        options = self.render_options
+        width, height = options['width'], options['height']
+        path = self.episode / f'public_observation_{self.step_count:03d}.png'
+        code = f'''import bpy
+s=bpy.context.scene
+original_camera=s.camera
+temporary=None
+chosen=s.objects.get({camera_name!r}) if {bool(camera_name)!r} else s.camera
+if chosen is None or chosen.type != "CAMERA":
+    chosen=next((o for o in s.objects if o.type=="CAMERA"),None)
+if chosen is None and {temporary_if_missing!r}:
+    temporary=bpy.data.cameras.new("ROLL_ObservationCamera")
+    chosen=bpy.data.objects.new("ROLL_ObservationCamera",temporary)
+    s.collection.objects.link(chosen)
+if chosen is None:
+    raise RuntimeError("No working camera for the current scene")
+render=s.render
+settings=[(render,k) for k in ("engine","threads_mode","threads","resolution_x","resolution_y","resolution_percentage","use_border","filepath")]
+settings.extend([(render.image_settings,k) for k in ("file_format","color_mode")])
+settings.extend([(s.cycles,k) for k in ("samples","seed","device","use_denoising")])
+saved=[(owner,key,getattr(owner,key)) for owner,key in settings]
+try:
+    s.camera=chosen
+    s.render.engine={json.dumps(options['engine'])}
+    if s.render.engine=="CYCLES":
+        s.cycles.device="CPU"
+        s.cycles.samples={options['samples']}
+        s.cycles.use_denoising={options['denoise']!r}
+        s.cycles.seed={options['seed']}
+    s.render.threads_mode="FIXED"
+    s.render.threads={options['threads']}
+    s.render.resolution_x={width}
+    s.render.resolution_y={height}
+    s.render.resolution_percentage=100
+    s.render.use_border=False
+    s.render.image_settings.file_format="PNG"
+    s.render.image_settings.color_mode="RGB"
+    s.render.filepath={str(path)!r}
+    bpy.ops.render.render(write_still=True)
+    graph=bpy.context.evaluated_depsgraph_get()
+    cam=chosen.evaluated_get(graph)
+    if cam.data.type in ("ORTHO","PERSP"):
+        projection=cam.calc_matrix_camera(graph,x={width},y={height},scale_x=render.pixel_aspect_x,scale_y=render.pixel_aspect_y)
+        bpy.app.driver_namespace["ROLL3D_LAST_INSPECTION_VIEW"]=dict(name=cam.name,type=cam.data.type,
+            source="last_render",resolution=[{width},{height}],clip=[cam.data.clip_start,cam.data.clip_end],
+            view_matrix=[list(r) for r in cam.matrix_world.normalized().inverted_safe()],
+            projection_matrix=[list(r) for r in projection])
+    else:
+        bpy.app.driver_namespace.pop("ROLL3D_LAST_INSPECTION_VIEW",None)
+finally:
+    for owner,key,previous in saved:
+        setattr(owner,key,previous)
+    s.camera=original_camera
+    if temporary is not None:
+        bpy.data.objects.remove(chosen,do_unlink=True)
+        bpy.data.cameras.remove(temporary)
+'''
+        self._code(code)
+        with Image.open(path) as image:
+            if image.size != (width, height):
+                raise RuntimeError(f'Camera render dimensions {image.size} differ from {(width, height)}')
+        label = 'Initial scene S0' if self.step_count == 0 else f'Actual current scene at decision {self.step_count}'
+        return [self._save_image({'data': base64.b64encode(path.read_bytes()).decode()}, label)]
+
     def _render(self):
-        if self.context_profile is not None:
-            # Match the teacher PilotEnv observation protocol. This path is
-            # selected only by the validated explicit Raw-CoT context profile.
-            path = self.episode / ('public_observation_%03d.png' % self.step_count)
-            self._code('import bpy\ns=bpy.context.scene\n'
-                'if s.camera is None: s.camera=next((o for o in s.objects if o.type=="CAMERA"),None)\n'
-                's.render.engine="CYCLES"; s.cycles.device="CPU"; s.cycles.samples=12\n'
-                's.cycles.use_denoising=True; s.cycles.seed=20261120\n'
-                's.render.threads_mode="FIXED"; s.render.threads=4\n'
-                's.render.resolution_x=640; s.render.resolution_y=480; s.render.resolution_percentage=100\n'
-                's.render.image_settings.file_format="PNG"; s.render.image_settings.color_mode="RGB"\n'
-                's.render.filepath=' + repr(str(path)) + '\n'
-                'bpy.ops.render.render(write_still=True)\n')
-            with Image.open(path) as image:
-                if image.size != (640, 480):
-                    raise RuntimeError('Raw-CoT observation must be 640x480')
-            label = 'Initial scene S0' if self.step_count == 0 else 'Actual current scene at decision %s' % self.step_count
-            return [self._save_image({'data': base64.b64encode(path.read_bytes()).decode()}, label)]
-        result = ToolResult.from_legacy(self.mcp.call_tool_rich('render_scene_view', {
-            'view': 'camera', 'camera': self.task['observation_camera'],
-            'lighting': 'scene', 'max_size': self.task.get('image_size', 640)}))
+        options = self.render_options
+        inspection = {'view': 'camera', 'lighting': 'scene', 'max_size': max(options['width'], options['height'])}
+        camera = self.task.get('observation_camera')
+        if camera:
+            inspection['camera'] = camera
+        if options['method'] == 'active_camera':
+            try:
+                return self._camera_observation()
+            except RuntimeError as exc:
+                if 'No working camera for the current scene' not in str(exc):
+                    raise
+            camera = None
+            inspection = {'view': 'auto', 'lighting': 'studio', 'max_size': inspection['max_size']}
+        result = ToolResult.from_legacy(self.mcp.call_tool_rich('render_scene_view', inspection))
+        if result.status not in SUCCESS and 'requested camera is missing' in result.text:
+            inspection = {'view': 'auto', 'lighting': 'studio', 'max_size': inspection['max_size']}
+            result = ToolResult.from_legacy(self.mcp.call_tool_rich('render_scene_view', inspection))
         if result.status not in SUCCESS and 'no finite visible geometry bounds' in result.text:
-            # The original inspection tool fits geometry even in camera mode.
-            # Empty reconstruction starts have no bounds: render the public camera
-            # directly without adding a placeholder object to the agent's scene.
-            path = self.episode / f'empty_observation_{self.step_count:03d}.png'
-            size = int(self.task.get('image_size', 640))
-            self._code('import bpy\ns=bpy.context.scene\n'
-                's.camera=bpy.data.objects[' + repr(self.task['observation_camera']) + ']\n'
-                's.render.engine="CYCLES"; s.cycles.device="CPU"; s.cycles.samples=16\n'
-                f's.render.resolution_x={size}; s.render.resolution_y={size}; s.render.resolution_percentage=100\n'
-                's.render.image_settings.file_format="PNG"; s.render.image_settings.color_mode="RGB"\n'
-                's.render.filepath=' + repr(str(path)) + '\n'
-                'bpy.ops.render.render(write_still=True)')
-            return [self._save_image({'data': base64.b64encode(path.read_bytes()).decode()},
-                                    f'Empty scene at turn {self.step_count}')]
+            return self._camera_observation(camera, temporary_if_missing=True)
         if result.status not in SUCCESS or not result.images:
             raise RuntimeError('Observation render failed: ' + result.text[:240])
-        return [self._save_image(item, f'Current scene at turn {self.step_count}') for item in result.images]
+        label = 'Temporary inspection view' if inspection['view'] == 'auto' else 'Current scene'
+        return [self._save_image(dict(item, label=f'{label} at turn {self.step_count}'),
+                                 f'{label} at turn {self.step_count}') for item in result.images]
 
     def reset(self, seed=None):
         self.close()
@@ -193,18 +281,28 @@ class ReconstructionEnv:
             self.model_tools = model_tools(self.session)
             self.protected_state = self._protected_state()
             self.public_state = self._scene()
-            if self.public_state.get('objects'):
+            if not self.allow_initial_geometry and self.public_state.get('objects'):
                 raise RuntimeError('Initial scene still contains geometry or object roots')
             self.initial_images = self._render()
             self.current_images = self.initial_images
             public = json.dumps(self.public_state, ensure_ascii=False)
             self.system_prompt = (PROMPTS / 'system.txt').read_text().format(
-                observed_initial_scene='Empty geometry; preserve environment-owned objects ' +
-                    ', '.join(o['name'] for o in self.protected_state) + '. ' + public,
+                observed_initial_scene=('Existing scene geometry. ' if self.public_state.get('objects') else 'Empty geometry. ') +
+                    ('Working cameras and lights are editable. ' if self.allow_camera_light_edits else
+                     'Preserve environment-owned objects: ' + ', '.join(o['name'] for o in self.protected_state) + '. ') + public,
                 reference_image_ids=', '.join(references), capability_scope=SCOPES[self.task['group']])
-            self.task_prompt = (PROMPTS / 'task.txt').read_text().format(
-                reference_frame_labels_and_timestamps='; '.join(r['label'] for r in self.reference_refs),
-                public_scene_state=public)
+            if self.allow_camera_light_edits:
+                self.system_prompt = self.system_prompt.replace(
+                    'Preserve environment-owned cameras and lights identified in the observation.',
+                    'You may edit the working cameras and lights.')
+            if self.allow_initial_geometry:
+                self.task_prompt = ('Edit the supplied Blender scene according to the task instruction. '
+                                    'Keep existing objects and details outside the requested edit. '
+                                    'Use the references to guide changes.\nInitial scene state: ' + public)
+            else:
+                self.task_prompt = (PROMPTS / 'task.txt').read_text().format(
+                    reference_frame_labels_and_timestamps='; '.join(r['label'] for r in self.reference_refs),
+                    public_scene_state=public)
             if self.task.get('instruction'):
                 self.task_prompt += '\nTask-specific instruction:\n' + str(self.task['instruction'])
             if self.task.get('public_camera_protocol'):
@@ -216,6 +314,8 @@ class ReconstructionEnv:
             dump(self.episode / 'manifest.json', {
                 'task_id': self.task['id'], 'group': self.task['group'], 'seed': seed,
                 'budget': self.task['budget'], 'max_output_tokens': self.max_output_tokens,
+                'max_images': self.max_images, 'render_options': self.render_options,
+                'allow_initial_geometry': self.allow_initial_geometry,
                 'references': self.reference_refs, 'tool_contract_hash': self.session.registry.contract_hash(),
                 'system_prompt': self.system_prompt, 'task_prompt': self.task_prompt,
                 'prompt_version': self.context_profile['policy_version'] if self.context_profile else 'native-tools-no-budget-v2',

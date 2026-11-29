@@ -333,7 +333,7 @@ def test_empty_scene_observation_does_not_add_placeholder(setup, monkeypatch):
             'text': 'ERROR: no finite visible geometry bounds to inspect', 'isError': True})
         def render(code):
             commands.append(code)
-            Image.new('RGB', (32, 32)).save(env.episode / 'empty_observation_000.png')
+            Image.new('RGB', (640, 640)).save(env.episode / 'public_observation_000.png')
         monkeypatch.setattr(env, '_code', render)
         refs = env._render()
         assert len(refs) == 1 and Path(refs[0]['path']).is_file()

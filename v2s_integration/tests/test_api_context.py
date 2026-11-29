@@ -107,8 +107,11 @@ class APIContextTests(unittest.TestCase):
     def test_final_payload_budget_includes_native_reasoning(self):
         self.native['_responses_output'][0]['encrypted_content'] = 'x' * 10001
         self.context.append(self.native, self.turn())
+        metrics = check_budget(self.payload(), max_text_bytes=10000)
+        self.assertGreater(metrics['text_bytes'], 10000)
+        self.assertIn('warnings', metrics)
         with self.assertRaises(ValueError):
-            check_budget(self.payload(), max_text_bytes=10000)
+            check_budget(self.payload(), max_wire_bytes=10000)
 
     def test_identical_image_not_repeated_or_removed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -127,3 +130,62 @@ class APIContextTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_chat_reasoning_policy_changes_only_wire_representation():
+    archive = [{'role': 'system', 'content':'sys'},
+               {'role':'assistant','content':'', 'reasoning':'private reasoning',
+                'reasoning_content':'private reasoning', 'tool_calls':[{'id':'call1'}]}]
+    kwargs = dict(messages=archive, tools=[], model='test', protocol='chat', max_output_tokens=10, cache_key='test')
+    wire = api_payload(**kwargs)['messages'][1]
+    assert wire == {'role':'assistant','content':'','tool_calls':[{'id':'call1'}]}
+    assert api_payload(**kwargs, replay_reasoning=True)['messages'] == archive
+
+
+def test_feedback_retains_parseable_json_and_full_checkpoint_ledger():
+    fixture = APIContextTests()
+    fixture.setUp()
+    large = json.dumps({'items': ['x' * 19000]})
+    for n in range(1, 36):
+        turn = fixture.turn(n)
+        turn['feedback']['text'] = large
+        fixture.context.append(fixture.native, turn)
+    feedback = json.loads(fixture.context.messages[-2]['content'])
+    assert json.loads(feedback['text']) == json.loads(large)
+    fixture.context.checkpoint(fixture.env)
+    snapshot = json.loads(fixture.context.messages[-1]['content'][0]['text'])
+    assert len(snapshot['checkpoint']['prior_actions']) == 35
+
+
+def test_image_encoding_controls_apply_to_both_protocols():
+    import base64
+    import io
+    from PIL import Image
+    raw = io.BytesIO()
+    Image.new('RGB', (3, 2), (255, 0, 0)).save(raw, 'PNG')
+    archive = [{'role':'system','content':'s'}, {'role':'user','content':[{'type':'image_url','image_url':{
+        'detail':'high', 'url':'data:image/png;base64,'+base64.b64encode(raw.getvalue()).decode()}}]}]
+    for protocol in ('chat','responses'):
+        payload = api_payload(archive, [], model='test', protocol=protocol, cache_key='test',
+                              max_output_tokens=20, image_format='jpeg', stream=False)
+        assert not payload['stream'] and 'stream_options' not in payload
+        if protocol == 'chat':
+            url = payload['messages'][1]['content'][0]['image_url']['url']
+        else:
+            url = payload['input'][0]['content'][0]['image_url']
+        assert url.startswith('data:image/jpeg;base64,')
+        with Image.open(io.BytesIO(base64.b64decode(url.split(',')[1]))) as im:
+            assert im.format == 'JPEG' and im.size == (3,2)
+    assert archive[1]['content'][0]['image_url']['url'].startswith('data:image/png;')
+
+
+def test_complete_scene_listing_points_to_equivalent_scene_without_discarding_other_keys():
+    fixture = APIContextTests()
+    fixture.setUp()
+    turn = fixture.turn()
+    turn['feedback'].update(tool_name='scene.list_objects', text='Code executed successfully: '+json.dumps(turn['scene_state']))
+    fixture.context.append(fixture.native, turn)
+    summary = json.loads(json.loads(fixture.context.messages[-2]['content'])['text'])
+    assert summary['object_count'] == len(turn['scene_state']['objects'])
+    assert 'objects_source' in summary
+    assert 'cube' in fixture.context.messages[2]['content'][0]['text']
