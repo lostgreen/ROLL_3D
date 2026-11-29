@@ -1,1 +1,1 @@
-collect_ignore = ['legacy', 'runtime/vendor']
+collect_ignore = ['runtime/vendor']

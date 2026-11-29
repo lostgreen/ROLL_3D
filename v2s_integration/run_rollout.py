@@ -6,6 +6,7 @@ import sys
 
 
 COMMANDS = {
+    'api': 'v2s_integration.rollout.api',
     'collect': 'v2s_integration.rollout.collect',
     'train': 'v2s_integration.training.launch',
     'batch': 'v2s_integration.ops.batch',

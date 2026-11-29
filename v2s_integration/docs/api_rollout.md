@@ -1,68 +1,43 @@
-# Native API reconstruction
+# 原生 API 轨迹采集
 
-The API collector is separate from ROLL's local vLLM sampling and training packing.
-Run `python -m v2s_integration.rollout.api --help` for configuration. Required inputs
-are a task manifest, output directory, model, protocol (`responses` or `chat`),
-base URL, and external key file. `--effort` is passed through unchanged. Provider
-extras such as `{"thinking":{"type":"disabled"}}` go in `--parameters`.
-
-Use an isolated source snapshot for experiments. Existing opera experiment
-entrypoints import their own frozen source; editing this workspace does not change
-those runs. Keep previous snapshots and results as baselines.
-
-## Context contract
-
-`agent/api_context.py` records an initial scene snapshot and immutable messages.
-Each completed decision appends the actual native assistant reply, matching tool
-results, and a JSON Patch scene observation. Images are encoded once when entering
-history and deduplicated by content hash. Read-only decisions leave the scene
-version unchanged. Failed tools can partially edit state; diffs use the actual
-post-execution state, not a tool-name or success heuristic.
-
-Responses reasoning items and call IDs are replayed exactly. Chat providers retain
-native reasoning fields. Rejected multi-call replies receive one result per call;
-no unexecuted action is reported as successful. Full tool/state artifacts remain in
-the environment's episode directory.
-
-Stable `prompt_cache_key`, model, instructions, tools, effort, and append-only
-inputs make server reuse possible; server routing, retention, and provider behavior
-still determine actual cached tokens. This client does not control physical KV.
-
-## Bounds and checkpoints
-
-Budget checks happen after native item and image conversion. Defaults bound final
-text to 100,000 UTF-8 bytes, wire payload to 4,000,000 bytes, and images to 12.
-These are explicit byte/image safety limits, **not exact model token counts**.
-Server usage is the source for token metrics. Configure smaller budgets for routes
-with smaller context windows; do not infer provider capacity from these defaults.
-
-When a complete exchange would exceed a bound, the collector starts an explicit
-checkpoint: current scene and images, original task/reference, and the last 32
-brief action/status records. This intentionally loses old detailed reasoning and
-observations; it is recorded as `checkpointed` in request metadata. If even that
-snapshot exceeds the budget, the run stops before sending. There is no “keep one
-turn and send anyway” exception. Long tasks may need richer checkpoint summaries.
-
-## Transport and artifacts
-
-`agent/api_transport.py` saves compressed requests, native SSE, complete responses,
-and usage metrics. No automatic retry is performed, because an interrupted request
-may already have incurred cost. Incomplete outputs are archived and never executed
-as partial tool calls. Credentials are kept out of recorded requests and errors.
-
-`first_event_seconds` measures the first SSE event. `first_content_delta_seconds`
-measures the first visible reasoning/text/tool-argument delta, not necessarily the
-first hidden reasoning token. Report input, cached and uncached tokens, output
-length, and total time together; a higher cache ratio alone is not a speedup claim.
-
-Offline checks:
+室内重建、局部编辑及 Factory 任务统一从同一个入口发请求。模型、协议、凭证和任务文件由运行方提供。下面是一题、最多 25 次决策的调用示例。
 
 ```bash
-python -m unittest v2s_integration.tests.test_api_context \
-  v2s_integration.tests.test_api_transport v2s_integration.tests.test_api_collector -q
+python -m v2s_integration.run_rollout api \
+  --task tasks/ammonite.json --output runs/ammonite-low \
+  --protocol chat --base-url "$API_ORIGIN" --key-file "$API_KEY_FILE" \
+  --model "$TEACHER_MODEL" --effort low --max-steps 25 \
+  --max-output-tokens 32768 --image-format jpeg --no-stream
 ```
 
-The simple-scene comparison and source hashes are under
-`artifacts/api_cache_fix_20261016`. It runs genuine Blender tool decisions with a
-controlled construction/inspection schedule, rather than a reconstruction-quality
-benchmark. Existing ROLL training prompts and tensor packing are unchanged.
+`--base-url` 填服务根地址，采集器会追加 `/v1/chat/completions` 或 `/v1/responses`。输出目录每次新建。比较两档思考强度时复用同一份任务文件，为第二档更换 `--effort` 和输出目录；供应商专属字段通过 `--parameters` 配置。
+
+## 任务、图片与工具
+
+- 默认执行从空几何开始的重建。局部编辑在任务 JSON 里设 `"allow_initial_geometry": true`，或传 `--allow-initial-geometry`。两种任务都使用 `initial_blend`，由 `allow_camera_light_edits` 决定相机与灯光是否可改。
+- 至少提供一张参考图。任务的 `max_images` 或 CLI 的 `--max-images` 决定可用图片数。受限观察策略先放全部参考图，余量中为紧邻的工具观察预留一张，其他位置容纳最近的渲染。需要同时观察四张参考图、一张渲染和一张裁图时可设为 6。
+- 可在任务里设置 `"render_mode": {"method":"active_camera","width":640,"height":480}`。普通 Blender 任务通过 `image.inspect_batch` 查看参考或当前渲染。启用 `"perception_profile":"active_3d_v1"` 后还有相机投影、像素点选、空间与材质查询。工具名和示例随注册表生成，HTTP 使用下划线别名。显式指定工具集的历史任务可重放原裁图或相机接口。
+- `--max-steps` 接受正整数。25 步是这组 Teacher 对照的实验设置；通用环境支持其他任务自行配置。
+
+## 上下文、网络与错误
+
+每次决策记录原始回复、工具返回和实际场景变化。新 Chat 请求默认只回传历史动作和可见正文，去掉历史 reasoning；要求回传思考字段的服务可用 `--replay-reasoning true`。Responses 按其原生协议携带后续调用所需的返回项。两种协议都保留当前步的原始回答供离线分析。
+
+文本和 HTTP 请求体默认只计量。可选的 `--max-text-bytes` 产生告警，`--max-wire-bytes` 是操作者显式设定的本地请求体上限。超过文本阈值仍保留历史；服务端返回的 HTTP 413 可在该次请求的失败记录中查到。序列化字节数与模型 token 数分别记录。工具反馈保留完整文本；当查询结果与已发公共状态完全相同时，用对象数量及状态引用代替副本。
+
+默认对 HTTP 429、5xx 和暂时性网络中断最多再尝试 3 次，执行指数退避并尊重 Retry-After 和任务墙钟预算。`--retry-transient 0` 可关闭重试，`--timeout` 设置单次请求超时。收到完整回复后才执行 Blender 动作。达到模型输出上限时计为一次 `output_truncated`，下一次决策能看到失败反馈。传输中断的尝试可能已被供应商计费。
+
+每次采集的 `summary.json` 与 `api_NNN/metadata.json` 包含步数、用量和请求预算。各次 HTTP 尝试的证据在 `api_NNN/attempt_NN/`。同级的 `<output>_environment/` 保存逐步事件、观察图和终局 `scene.blend`。
+
+## Factory 迁移与旧实验重现
+
+已有原生任务 JSON 可以直接传给采集器。对于导出的 Factory 题包，先验证题面和参考图的 SHA-256，生成供各思考档位共用的原生任务文件。
+
+```bash
+python -m v2s_integration.ops.factory_tasks \
+  --manifest /data/factory/inputs/manifest.json \
+  --initial-blend /data/factory/public/empty.blend \
+  --blender-bin /opt/blender/blender --output tasks
+```
+
+该预设使用给定的起始场景、可编辑相机、按首张参考图宽高比生成的预览和单集工作目录。历史 Factory 实验的逐题 S0、模型设置和旧工具名可在归档版本复现。九组短 CoT、Teacher 对照和 Factory 实验脚本以及两套退役 runtime 均保留在提交 `6757bef` 的原路径。[旧实验源码](https://github.com/lostgreen/ROLL_3D/tree/codex/archive-experiments-20261129)

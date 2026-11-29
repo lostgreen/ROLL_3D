@@ -62,7 +62,7 @@ loss:  [             0      ] [               1       ] [      0      ]
 
 这次没有把旧 RGB MSE 当作新场景质量函数。样例里的 `your_project.rewards:scene_quality` 是待填写接口，不是已实现的评分模型。
 
-legacy/material_smoke 保存旧 Env/Manager、入口、诊断、patch 和历史结果；legacy/runtime_unused 保存未调用的模型循环、metrics 和旧集成。当前 CLI 与 pytest 排除这些目录。runtime/vendor 从原来 74 个 tracked 文件缩减到 28 个必要文件，源码内容保留。
+旧 Env/Manager、诊断脚本与历史实验入口保存在[实验归档分支](https://github.com/lostgreen/ROLL_3D/tree/codex/archive-experiments-20261129)。当前 Teacher 采集统一走 rollout/api.py。[运行方式与任务配置](api_rollout.md)
 
 ## 验证边界
 

@@ -14,8 +14,9 @@ configs/     task / batch / train 配置样例
 prompts/     无预算提示的 system / task，保留版本和 hash
 tests/       当前接口与训练张量契约
 docs/        架构与最新验证状态
-legacy/      历史材质 smoke、诊断及未使用的源码，退出当前入口和测试
 ```
+
+API 采集和 Factory 任务准备见[原生轨迹采集](docs/api_rollout.md)。历史材质 smoke、旧 runtime 和按日期冻结的实验脚本保存在[实验归档分支](https://github.com/lostgreen/ROLL_3D/tree/codex/archive-experiments-20261129)。
 
 从仓库根目录运行统一入口：
 
