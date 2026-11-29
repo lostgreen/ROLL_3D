@@ -5,6 +5,13 @@ import json
 from v2s_integration.envs.reconstruction import ReconstructionEnv
 
 
+def observation_action(env, image_id, bbox):
+    # Generation consumes a reusable crop ID; visual-only inspection consumes a contact sheet.
+    if env.session.registry.permitted('reference.crop'):
+        return 'reference.crop', {'reference_image': image_id, 'bbox': bbox}
+    return 'image.inspect_batch', {'items': [{'image_id': image_id, 'bbox': bbox}]}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--task', required=True)
@@ -14,7 +21,7 @@ def main():
     try:
         env.reset(seed=0)
         ref = env.task['references'][0].get('id', 'ref:0')
-        actions = [('reference.crop', {'reference_image': ref, 'bbox': [0, 0, 1, 1]})]
+        actions = [observation_action(env, ref, [0, 0, 1, 1])]
         if env.task['group'] in ('blender', 'mixed'):
             actions.append(('execute_blender_code', {'code':
                 'import bpy\n'

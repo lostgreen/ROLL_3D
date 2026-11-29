@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import time
 
+from v2s_integration.ops.probe import observation_action
 from v2s_integration.envs.reconstruction import ReconstructionEnv, SUCCESS
 from v2s_integration.runtime.guidance import native_example
 
@@ -89,9 +90,9 @@ def run_probe(task, output):
             return root
 
         ref = env.task['references'][0].get('id', 'ref:0')
-        crop = call('reference.crop', {'reference_image': ref,
-                    'bbox': env.task.get('probe', {}).get('bbox', [0, 0, 1, 1])})
-        summary['verified'].append('reference.crop')
+        name, arguments = observation_action(env, ref, env.task.get('probe', {}).get('bbox', [0, 0, 1, 1]))
+        crop = call(name, arguments)
+        summary['verified'].append(name)
         if env.task['group'] in ('blender', 'mixed'):
             call('execute_blender_code', {'code': CODE})
             scene = call('scene.list_objects', {})

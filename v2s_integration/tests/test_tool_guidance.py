@@ -78,3 +78,13 @@ def test_probe_query_uses_only_existing_importable_catalog_payload(tmp_path):
         {'id': 'missing', 'name': 'Unavailable', 'path': 'missing.glb'},
         {'id': 'real', 'name': 'Actual Vase', 'path': 'real.glb'}]}))
     assert catalog_probe_query({'asset_index': str(index)}) == 'Actual Vase'
+
+
+def test_api_text_uses_visible_aliases_without_touching_values():
+    from v2s_integration.agent.tool_names import format_api_tool_names
+    aliases = {'scene_pick_pixels': 'scene.pick_pixels', 'image_inspect_batch': 'image.inspect_batch'}
+    text = ('Call scene.pick_pixels, then image.inspect_batch. '
+            'Leave scene.pick_pixels_extra, my.scene.pick_pixels and scene.pick_pixels.extra intact.')
+    assert format_api_tool_names(text, aliases) == (
+        'Call scene_pick_pixels, then image_inspect_batch. '
+        'Leave scene.pick_pixels_extra, my.scene.pick_pixels and scene.pick_pixels.extra intact.')

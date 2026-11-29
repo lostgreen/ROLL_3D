@@ -181,7 +181,9 @@ def camera_probe(scene, graph, args):
 
 def spatial_check(scene, graph, args):
     available = sorted(o.name for o in scene.objects if o.type in GEOMETRY)
-    names = args.get("object_names", available[:12])
+    explicit = "object_names" in args
+    offset = args.get("offset", 0)
+    names = args["object_names"] if explicit else available[offset:offset + 12]
     ground = args.get("ground_z", 0)
     objects, boxes = [], {}
     for name in names:
@@ -207,8 +209,11 @@ def spatial_check(scene, graph, args):
         overlap = [min(ahi[i], bhi[i]) - max(alo[i], blo[i]) for i in range(3)]
         gap = math.sqrt(sum(min(value, 0) ** 2 for value in overlap))
         pairs.append({"objects": [a, b], "aabb_gap": round(gap, 6), "overlap_xyz": nums(max(x, 0) for x in overlap)})
-    return {"ground_z": ground, "objects": objects, "pairs": pairs, "scene_geometry_count": len(available),
-            "omitted_default_objects": max(0, len(available) - len(names)) if "object_names" not in args else 0}
+    next_offset = offset + len(names) if not explicit and offset + len(names) < len(available) else None
+    return {"truncated": next_offset is not None, "next_offset": next_offset,
+            "offset": None if explicit else offset, "total": len(names) if explicit else len(available),
+            "scene_geometry_count": len(available), "ground_z": ground, "objects": objects, "pairs": pairs,
+            "omitted_default_objects": len(available) - len(names) if not explicit else 0}
 
 
 def summarize_material(mat):
@@ -273,6 +278,9 @@ def inspect_material(scene, graph, args):
 def query(operation, args):
     bpy.context.view_layer.update()
     graph = bpy.context.evaluated_depsgraph_get()
+    if operation in ("scene.project_camera", "scene.pick_pixels"):
+        mode = "project" if operation == "scene.project_camera" else "pick_pixels"
+        return camera_probe(bpy.context.scene, graph, dict(args, mode=mode))
     fn = {"scene.camera_probe": camera_probe, "scene.spatial_check": spatial_check,
           "scene.inspect_material": inspect_material}[operation]
     return fn(bpy.context.scene, graph, args)

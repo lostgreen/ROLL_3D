@@ -17,10 +17,9 @@ def guidance(name, schema, visible):
         'execute_blender_code': (
             'Run multi-line Blender Python in the existing scene. Required code is a string; include import bpy. '
             'Create/edit meshes, curves, modifiers, materials and transforms freely; multiple objects per call are allowed. '
-            'Preserve the environment cameras and lights. Calls are not transactional: edits before a Python exception '
+            'Follow task-specific camera and lighting permissions. Edits before a Python exception '
             'can persist. Inspect the current scene before retrying; avoid deleting working geometry before replacement succeeds. '
-            'For unknown shader socket names, inspect [socket.name for socket in node.inputs] before indexing. '
-            'Wave Texture mode is node.wave_type (for example BANDS), not node.inputs["Wave Type"].',
+            'Inspect socket names before indexing unfamiliar shader nodes.',
             {'code': 'import bpy\nprint([(o.name, o.type) for o in bpy.context.scene.objects])'}),
         'reference.crop': (
             'Crop and observe a region of a registered public reference. Required reference_image is an ID from '
@@ -39,6 +38,32 @@ def guidance(name, schema, visible):
             'later history keeps its structured results.',
             {'items': [{'reference_image': 'REFERENCE_ID_FROM_OBSERVATION',
                         'bbox': [0.1, 0.1, 0.9, 0.9], 'label': 'object'}]}),
+        'image.inspect_batch': (
+            'Inspect 1–6 regions of public references or current renders in a single numbered contact sheet. '
+            'Use the visible image_id or render:latest. Bboxes are normalized [left,top,right,bottom], '
+            'origin top left. Optional sample_color returns the top three colors with fractions, sRGB and linear RGB.',
+            {'items': [{'image_id': 'ref:0', 'bbox': [0.2, 0.2, 0.8, 0.8], 'sample_color': True}]}),
+        'scene.project_camera': (
+            'Project named object bounds or world points into the current Blender view. Supply object_names, '
+            'world_points or both. Default view=last_render uses the latest inspection camera. For current '
+            'scene settings use view=active_camera or a named camera. UV uses a top-left origin; depth is '
+            'positive in front of the camera. A reference photograph has independent calibration.',
+            {'world_points': [[0, 0, 1]]}),
+        'scene.pick_pixels': (
+            'Cast rays at normalized top-left pixels of the current Blender render. Default view=last_render; '
+            'use view=active_camera or a named camera for the current scene settings. The first geometric hit '
+            'gives the object, surface normal, world point, depth and face material. Use max_hits for more '
+            'distinct objects along a ray. Transparent surfaces can be hit.',
+            {'pixels': [[0.5, 0.5]]}),
+        'scene.spatial_check': (
+            'Check evaluated object bounds, face counts, ground offsets, negative scale and AABB gaps/overlap '
+            'candidates. Use up to 12 object names, or page through the alphabetical list with offset; '
+            'the response includes total, truncated and next_offset.',
+            {'object_names': ['OBJECT_NAME_FROM_SCENE']}),
+        'scene.inspect_material': (
+            'Inspect material slots on named objects, or named materials used in this scene. Supply one list. '
+            'The result summarizes linked nodes, Principled inputs, texture availability and omitted entries.',
+            {'object_names': ['OBJECT_NAME_FROM_SCENE']}),
         'reference.segment': (
             'Select one object using reference_image and bbox=[left,top,right,bottom] in normalized [0,1] '
             'image coordinates, origin top-left. Returns an RGBA object cutout with a new reference_image ID and '
@@ -116,4 +141,7 @@ def guidance(name, schema, visible):
         text += ' Its returned reference_image ID can be passed directly to asset.generate_3d_from_image.'
     if name == 'reference.crop' and 'reference.inspect_batch' in visible:
         text += ' For multiple regions, use one reference.inspect_batch call with items instead of multiple crop calls.'
+    if name in ('image.inspect_batch', 'scene.project_camera', 'scene.pick_pixels',
+                'scene.spatial_check', 'scene.inspect_material'):
+        text += ' Example arguments: ' + json.dumps(example, separators=(',', ':')) + '.'
     return text + ' Example syntax (replace placeholder IDs and values using observed evidence): ' + native_example(name, example)

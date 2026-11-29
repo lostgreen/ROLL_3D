@@ -14,15 +14,15 @@ from environment.session import RunSession
 from environment.task_spec import TaskSpec
 from tools.base import ToolResult
 
-COMMON = ('reference.crop', 'reference.inspect_batch', 'scene.list_objects', 'scene.set_transform',
-          'render_scene_view', 'finish')
+COMMON = ('scene.list_objects', 'scene.set_transform', 'render_scene_view', 'finish')
+GENERATION_CROPS = ('reference.crop', 'reference.inspect_batch')
 RETRIEVAL = ('asset.search', 'asset.inspect', 'asset.import')
-PERCEPTION_TOOLS = ('image.inspect_batch', 'scene.camera_probe', 'scene.spatial_check', 'scene.inspect_material')
+PERCEPTION_TOOLS = ('image.inspect_batch', 'scene.project_camera', 'scene.pick_pixels', 'scene.spatial_check', 'scene.inspect_material')
 GROUPS = {
-    'blender': ('execute_blender_code',),
-    'hunyuan': ('asset.generate_3d_from_image', 'scene.import_artifact'),
-    'assets': (*RETRIEVAL, 'scene.import_artifact'),
-    'mixed': ('execute_blender_code', 'asset.generate_3d_from_image',
+    'blender': ('execute_blender_code', 'image.inspect_batch'),
+    'hunyuan': (*GENERATION_CROPS, 'asset.generate_3d_from_image', 'scene.import_artifact'),
+    'assets': ('image.inspect_batch', *RETRIEVAL, 'scene.import_artifact'),
+    'mixed': (*GENERATION_CROPS, 'execute_blender_code', 'asset.generate_3d_from_image',
               *RETRIEVAL, 'scene.import_artifact'),
 }
 SCOPES = {
@@ -85,12 +85,12 @@ def create_session(task, mcp, artifact_root, references, backend=None, segmenter
     if profile not in (None, 'active_3d_v1'):
         raise ValueError(f'Unknown perception_profile: {profile}')
     if profile == 'active_3d_v1':
-        allowed.extend(PERCEPTION_TOOLS)
+        allowed.extend(name for name in PERCEPTION_TOOLS if name not in allowed)
     if 'visible_tools' in task:
         requested = task['visible_tools']
         if not isinstance(requested, list) or not all(isinstance(name, str) for name in requested):
             raise ValueError('visible_tools must be a list of tool names')
-        unknown = set(requested) - (set(allowed) | set(PERCEPTION_TOOLS))
+        unknown = set(requested) - (set(allowed) | set(PERCEPTION_TOOLS) | set(GENERATION_CROPS) | {'scene.camera_probe'})
         if unknown or len(requested) != len(set(requested)):
             raise ValueError(f'Unknown or duplicate visible_tools: {sorted(unknown)}')
         allowed = requested

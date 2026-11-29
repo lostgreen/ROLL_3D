@@ -114,7 +114,7 @@ def test_schema_rejection_happens_before_mcp(setup):
     session = create_session(task, mcp, root / 'a', refs)
     count = len(mcp.calls)
     for name, args in [('execute_blender_code', {}), ('finish', {'unknown': True}),
-                       ('reference.crop', {'reference_image': 'ref:0', 'bbox': [0, 0, 2, 1]})]:
+                       ('image.inspect_batch', {'items': [{'image_id': 'ref:0', 'bbox': [0, 0, 2, 1]}]})]:
         result, log = execute_validated(session, name, args)
         assert result.error_type == 'invalid_arguments' and not log['executed']
     assert len(mcp.calls) == count
@@ -222,6 +222,7 @@ def test_public_task_context_excludes_private_gt(setup, monkeypatch):
 
 
 def test_multiturn_crop_images_and_finish(setup, monkeypatch):
+    setup[0]['visible_tools'] = [*COMMON, 'reference.crop', 'execute_blender_code']
     env = make_env(setup, monkeypatch)
     try:
         assert 'no color-only or two-statement restriction' in env.system_prompt

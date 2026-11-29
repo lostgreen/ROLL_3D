@@ -44,16 +44,19 @@ def check(env):
         return result
 
     def query(name, **args):
+        if name in {"scene.project_camera", "scene.pick_pixels"} and not env.session.registry.permitted(name):
+            mode = "project" if name == "scene.project_camera" else "pick_pixels"
+            return json.loads(call("scene.camera_probe", mode=mode, **args).text)
         return json.loads(call(name, **args).text)
 
     call("execute_blender_code", code=SETUP)
-    projected = query("scene.camera_probe", mode="project", camera="ProbeCam", object_names=["ProbeFront"],
+    projected = query("scene.project_camera", camera="ProbeCam", object_names=["ProbeFront"],
                       world_points=[[113,144,7], [113,144.75,7], [113,144,13]])
     center, above, behind = projected["points"]
     assert center["in_frame"] and all(abs(v - .5) < 1e-5 for v in center["uv"])
     assert above["uv"][1] < .5 and behind["uv"] is None and behind["depth"] < 0
     assert projected["objects"][0]["outside_frame"] is False
-    picked = query("scene.camera_probe", mode="pick_pixels", camera="ProbeCam",
+    picked = query("scene.pick_pixels", camera="ProbeCam",
                    pixels=[[.5,.5], above["uv"]], max_hits=2)
     front, back = picked["pixels"][0]["hits"]
     assert (front["object"], back["object"]) == ("ProbeFront", "ProbeBack")
@@ -72,13 +75,28 @@ def check(env):
 
     rendered = call("render_scene_view", view="auto", max_size=96, object_names=["ProbeFront"], lighting="studio")
     assert rendered.images, "auto render did not return an image"
-    auto = query("scene.camera_probe", mode="project", world_points=[[113,144,6]])
+    auto = query("scene.project_camera", world_points=[[113,144,6]])
     assert auto["view"] == "last_render" and auto["resolution"] == [96,96]
     assert auto["camera"].startswith("MCP_InspectionCamera") and auto["points"][0]["in_frame"]
     assert all(abs(v - .5) < 2e-4 for v in auto["points"][0]["uv"])
-    picked_auto = query("scene.camera_probe", mode="pick_pixels", pixels=[auto["points"][0]["uv"]])
+    picked_auto = query("scene.pick_pixels", pixels=[auto["points"][0]["uv"]])
     assert picked_auto["pixels"][0]["hits"][0]["object"] == "ProbeFront"
-    return {"named_camera_depth": front["depth"], "named_camera_hit": front["object"],
+    # The page boundary is exercised by a real scene large enough to cross it.
+    call("execute_blender_code", code="""import bpy
+source = bpy.data.objects["ProbeFront"]
+for i in range(13):
+    copy = source.copy()
+    copy.name = f"PageFixture{i:02d}"
+    bpy.context.scene.collection.objects.link(copy)""")
+    first_page = query("scene.spatial_check")
+    second_page = query("scene.spatial_check", offset=first_page["next_offset"])
+    first_names = [obj["name"] for obj in first_page["objects"]]
+    second_names = [obj["name"] for obj in second_page["objects"]]
+    assert first_page["truncated"] and first_page["next_offset"] == len(first_names) == 12
+    assert second_names and first_names[-1] < second_names[0]
+    assert first_page["total"] == second_page["total"] >= 15
+    return {"spatial_page_total": first_page["total"], "spatial_second_offset": second_page["offset"],
+            "named_camera_depth": front["depth"], "named_camera_hit": front["object"],
             "off_center_world_y": off_center["world"][1],
             "hit_face_material": front["material"], "second_hit": back["object"],
             "negative_depth": behind["depth"], "aabb_gap": spatial["pairs"][0]["aabb_gap"],

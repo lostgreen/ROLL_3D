@@ -38,14 +38,27 @@ CAMERA = {
                   "not": {"anyOf": [{"required": ["object_names"]}, {"required": ["world_points"]}]}}},
     ],
 }
+# Preserve CAMERA only for explicitly requested legacy trajectories. Public camera
+# actions each have one operation; current API schemas need no conditional keywords.
+CAMERA_FRAME = {key: CAMERA["properties"][key] for key in ("view", "camera")}
+PROJECT = {"type": "object", "additionalProperties": False, "properties": {
+    **CAMERA_FRAME, "object_names": names(), "world_points": coordinates(3, 16),
+}}
+PICK = {"type": "object", "additionalProperties": False, "required": ["pixels"], "properties": {
+    **CAMERA_FRAME, "pixels": coordinates(2, 16, unit=True), "max_hits": CAMERA["properties"]["max_hits"],
+}}
 SPATIAL = {"type": "object", "additionalProperties": False, "properties": {
     "object_names": names(), "ground_z": {"type": "number", "default": 0},
+    "offset": {"type": "integer", "minimum": 0, "description": "Index into the sorted geometry list when no object_names are provided."},
 }}
 MATERIAL = {"type": "object", "additionalProperties": False, "properties": {
     "object_names": names(6), "material_names": names(6),
-}, "oneOf": [{"required": ["object_names"]}, {"required": ["material_names"]}]}
+}}
 
 TOOLS = {
+    "scene.project_camera": (PROJECT, "Project object_names and/or world_points to normalized top-left UV and signed camera depth."),
+    "scene.pick_pixels": (PICK, "Pick frontmost geometry at normalized top-left pixels in a current Blender view. "
+        "Use max_hits for additional distinct objects."),
     "scene.camera_probe": (CAMERA, "Project world_points or named object bounds, or pick pixels on the current "
         "Blender scene. UV is normalized from the TOP LEFT. Defaults to the last successful render_scene_view "
         "framing, including temporary auto views. Specify camera for a named camera at the scene's render aspect. "
@@ -60,7 +73,23 @@ TOOLS = {
 }
 
 
+def argument_error(operation, args):
+    """Value combinations that basic provider JSON schemas cannot express."""
+    if operation in ("scene.project_camera", "scene.pick_pixels"):
+        if "camera" in args and "view" in args:
+            return "Select either camera or view."
+        if operation == "scene.project_camera" and not (args.get("object_names") or args.get("world_points")):
+            return "Supply object_names or world_points to project."
+    if operation == "scene.spatial_check" and "offset" in args and "object_names" in args:
+        return "Use offset for paging or object_names for an explicit selection."
+    if operation == "scene.inspect_material" and (("object_names" in args) == ("material_names" in args)):
+        return "Select exactly one of object_names and material_names."
+
+
 def run_query(scene_provider, operation, arguments):
+    error = argument_error(operation, arguments)
+    if error:
+        return ToolResult(error, status="rejected", error_type="invalid_arguments")
     # Backend and client can have different Python paths. Run the bundled source in Blender.
     source = Path(__file__).with_name("perception_queries.py").read_text(encoding="utf-8")
     code = source + f"\nprint(json.dumps(query({operation!r}, {arguments!r}), allow_nan=False))"

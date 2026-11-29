@@ -552,7 +552,15 @@ class BlenderMCPServer:
                 temporary.world = source.world
                 for key in ("view_transform", "look", "exposure", "gamma"):
                     setattr(temporary.view_settings, key, getattr(source.view_settings, key))
-            temporary.render.engine = "BLENDER_EEVEE_NEXT" if bpy.app.version >= (4, 2, 0) else "BLENDER_EEVEE"
+            if bpy.app.driver_namespace.get("ROLL3D_INSPECTION_CPU_CYCLES"):
+                temporary.render.engine = "CYCLES"
+                temporary.cycles.device = "CPU"
+                temporary.cycles.samples = 12
+                temporary.cycles.use_denoising = True
+                temporary.render.threads_mode = "FIXED"
+                temporary.render.threads = 4
+            else:
+                temporary.render.engine = "BLENDER_EEVEE_NEXT" if bpy.app.version >= (4, 2, 0) else "BLENDER_EEVEE"
             temporary.render.resolution_x = temporary.render.resolution_y = max_size
             temporary.render.resolution_percentage = 100
             temporary.render.pixel_aspect_x = temporary.render.pixel_aspect_y = 1
