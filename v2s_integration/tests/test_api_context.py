@@ -76,8 +76,63 @@ class APIContextTests(unittest.TestCase):
         turn['feedback']['status'] = 'failed'
         self.context.append(self.native, turn)
         data = json.loads(self.context.messages[-1]['content'][0]['text'])
-        self.assertEqual(apply_patch(self.env.public_state, data['scene_patch']), changed)
+        initial = json.loads(self.context.messages[2]['content'][0]['text'])
+        self.assertEqual(apply_patch(initial['public_scene_state'], data['scene_patch']),
+                         {'objects': {'cube': changed['objects'][0]}})
         self.assertEqual(self.context.version, 1)
+
+    def test_deleting_first_of_500_objects_emits_one_remove(self):
+        names = ['沙袋', *(f'Lamp{i}' for i in range(499))]
+        self.env.public_state = {'objects': [{'name': n, 'location': [4.900000095367432, 0, 0]}
+                                             for n in names]}
+        context = APIContext(self.env)
+        snapshot = json.loads(context.messages[2]['content'][0]['text'])['public_scene_state']
+        self.assertEqual(snapshot['objects']['Lamp0']['location'][0], 4.9)
+        current = {'objects': list(reversed(self.env.public_state['objects'][1:]))}
+        context.append(self.native, self.turn(state=current))
+        patch = json.loads(context.messages[-1]['content'][0]['text'])['scene_patch']
+        self.assertEqual(patch, [{'op': 'remove', 'path': '/objects/沙袋'}])
+        self.assertEqual(apply_patch(snapshot, patch), context.scene)
+        self.assertEqual(self.env.public_state['objects'][0]['location'][0], 4.900000095367432)
+
+    def test_rounding_rename_and_checkpoint_share_the_wire_state(self):
+        raw = {'objects': [{'name': 'A/B~C', 'parent': None, 'location': [0.50000001],
+                            'world_location': [0.50000001]},
+                           {'name': 'Cam', 'type': 'CAMERA', 'matrix_world': [[0.123456789]]}]}
+        self.env.public_state = raw
+        context = APIContext(self.env)
+        projected = json.loads(context.messages[2]['content'][0]['text'])['public_scene_state']
+        self.assertNotIn('world_location', projected['objects']['A/B~C'])
+        self.assertEqual(projected['objects']['Cam'], raw['objects'][1])
+        current = copy.deepcopy(raw)
+        current['objects'][0].update(location=[0.50000002], world_location=[0.50000002])
+        turn = self.turn(state=current)
+        turn['feedback'].update(text='printed: 4.900000095367432',
+                                structured={'scene_delta': {'delta_location': [4.900000095367432]}})
+        context.append(self.native, turn)
+        feedback = json.loads(context.messages[-2]['content'])
+        self.assertEqual(feedback['structured']['scene_delta']['delta_location'], [4.9])
+        self.assertEqual(feedback['text'], turn['feedback']['text'])
+        delta = json.loads(context.messages[-1]['content'][0]['text'])
+        self.assertEqual((delta['scene_patch'], delta['scene_version']), ([], 0))
+        current['objects'][0]['name'] = 'D~/E'
+        context.append(self.native, self.turn(2, current))
+        delta = json.loads(context.messages[-1]['content'][0]['text'])
+        self.assertEqual([op['path'] for op in delta['scene_patch']], ['/objects/A~1B~0C', '/objects/D~0~1E'])
+        replayed = apply_patch(projected, delta['scene_patch'])
+        context.checkpoint(self.env)
+        checkpoint = json.loads(context.messages[-1]['content'][0]['text'])
+        self.assertEqual(checkpoint['public_scene_state'], replayed)
+        self.assertEqual(checkpoint['scene_version'], 1)
+
+    def test_ambiguous_names_preserve_all_rows_and_roundtrip(self):
+        state = json.loads(self.context.messages[2]['content'][0]['text'])['public_scene_state']
+        rows = [{'name': 'cube'}, {'name': 'cube', 'type': 'LIGHT'}]
+        for step, objects in enumerate((rows, [{'type': 'MESH'}], []), 1):
+            self.context.append(self.native, self.turn(step, {'objects': objects}))
+            delta = json.loads(self.context.messages[-1]['content'][0]['text'])
+            state = apply_patch(state, delta['scene_patch'])
+            self.assertEqual(state['objects'], objects if objects else {})
 
     def test_reject_duplicate_append(self):
         self.context.append(self.native, self.turn())
@@ -99,7 +154,7 @@ class APIContextTests(unittest.TestCase):
         self.context.append(self.native, self.turn())
         self.context.checkpoint(self.env)
         state = json.loads(self.context.messages[-1]['content'][0]['text'])
-        self.assertEqual(state['public_scene_state'], self.env.public_state)
+        self.assertEqual(state['public_scene_state'], {'objects': {'cube': self.env.public_state['objects'][0]}})
         self.assertEqual(state['checkpoint']['completed_steps'], 1)
         self.assertEqual(self.context.checkpoints, 1)
         self.assertFalse(any(m['role'] == 'tool' for m in self.context.messages))

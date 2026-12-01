@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+from v2s_integration.agent.observation_format import format_feedback, format_public_scene_state
 from v2s_integration.agent.tool_names import api_tool_name, format_api_tool_names
 from v2s_integration.envs.render_slots import sync_public_render_slots
 
@@ -19,6 +20,25 @@ def canonical(value):
 
 def digest(value):
     return hashlib.sha256(canonical(value).encode()).hexdigest()
+
+
+SCENE_STATE_FORMAT = 'named_objects_round4_v1'
+
+
+def _scene_for_api(raw_state):
+    """Round public geometry before diffing. Key only the scene's object list."""
+    state = format_public_scene_state(raw_state)
+    objects = state.get('objects')
+    if isinstance(objects, list):
+        by_name = {}
+        for obj in objects:
+            name = obj.get('name') if isinstance(obj, dict) else None
+            if not isinstance(name, str) or not name or name in by_name:
+                # Ambiguous names (e.g. linked assets) must not discard a row.
+                return state
+            by_name[name] = obj
+        state['objects'] = by_name
+    return state
 
 
 def state_patch(before, after, path=''):
@@ -67,7 +87,7 @@ def image_content(text, refs, seen=None):
 
 CONTEXT_RULES = '''API context protocol: the initial public_scene_state is a snapshot.
 Later scene_patch entries are JSON Patch operations applied in order to that snapshot.
-An unchanged scene_version means no scene change. Previously shown images remain
+An unchanged scene_version means the public observation is unchanged. Previously shown images remain
 in history; no new image means reuse the previous observation. Tool errors can still
 partially change the scene; trust scene_patch. Issue exactly one native function
 call per decision. Do not encode tool calls in XML or Markdown.'''
@@ -76,7 +96,7 @@ APPEND_ONLY_POLICY = 'append_only_snapshot_delta_v1'
 BOUNDED_OBSERVATION_POLICY = 'latest_render_and_transient_tool_v1'
 BOUNDED_CONTEXT_RULES = '''API context protocol: the initial public_scene_state is a snapshot.
 Later scene_patch entries are JSON Patch operations applied in order to that snapshot.
-An unchanged scene_version means no scene change. Historical observation images are
+An unchanged scene_version means the public observation is unchanged. Historical observation images are
 replaced by placeholders; the latest selected renders are attached at the end. A tool
 inspection image is visible only for the immediately next decision; its structured
 result and crop IDs remain in history. Tool errors can partially change the scene;
@@ -93,6 +113,9 @@ class APIContext:
         if self.observation_policy not in {APPEND_ONLY_POLICY, BOUNDED_OBSERVATION_POLICY}:
             raise ValueError('Unsupported API observation policy')
         rules = BOUNDED_CONTEXT_RULES if self.observation_policy == BOUNDED_OBSERVATION_POLICY else CONTEXT_RULES
+        rules += ('\nIn the public snapshot and patches, objects are keyed by exact Blender name '
+                  '(a list if names are missing or ambiguous). Geometry is shown to four decimal places; '
+                  'camera matrices retain their original precision.')
         if self.image_inspection:
             rules += ('\nUse image.inspect_batch for reference IDs and currently shown render IDs. '
                       'render:latest selects the most recent public render.')
@@ -102,7 +125,7 @@ class APIContext:
         self.system = format_api_tool_names((system_prompt or env.system_prompt) + '\n' + rules, aliases)
         self.reference = {'role': 'user', 'content': image_content(env.task_prompt, env.reference_refs)}
         self.seen_images = set()
-        self.scene = copy.deepcopy(env.public_state)
+        self.scene = _scene_for_api(env.public_state)
         self.version = self.steps = self.checkpoints = 0
         self.events = []
         self.messages = [{'role': 'system', 'content': self.system}, copy.deepcopy(self.reference),
@@ -143,7 +166,8 @@ class APIContext:
         return messages
 
     def _snapshot(self, refs, summary=None):
-        state = {'scene_version': self.version, 'public_scene_state': self.scene}
+        state = {'scene_version': self.version, 'scene_state_format': SCENE_STATE_FORMAT,
+                 'public_scene_state': self.scene}
         if summary is not None:
             state['checkpoint'] = {'completed_steps': self.steps, 'prior_actions': summary,
                                    'reason': 'explicit_context_budget_boundary'}
@@ -155,7 +179,7 @@ class APIContext:
         replay = {k: copy.deepcopy(original[k]) for k in (
             'role', 'content', 'tool_calls', 'reasoning', 'reasoning_content',
             'reasoning_summary', '_responses_output') if k in original}
-        feedback = copy.deepcopy(turn['feedback'])
+        feedback = format_feedback(turn['feedback'])
         # The following snapshot/delta already reports exactly this object list. Other
         # tool output stays whole, including JSON and stdout with multiple sections.
         if feedback.get('tool_name') == 'scene.list_objects':
@@ -185,7 +209,8 @@ class APIContext:
                 block.append({'role': 'tool', 'tool_call_id': call['id'], 'content': canonical(result)})
         else:
             block.append({'role': 'user', 'content': 'Environment notice: ' + canonical(feedback)})
-        changes = state_patch(self.scene, turn['scene_state'])
+        scene = _scene_for_api(turn['scene_state'])
+        changes = state_patch(self.scene, scene)
         version = self.version + bool(changes)
         observation = {'scene_version': version, 'base_scene_version': self.version,
                        'scene_patch': changes}
@@ -195,7 +220,7 @@ class APIContext:
         self.messages.extend(block)
         self.events.append({'step': turn['step'], 'tool': feedback.get('tool_name'),
                             'status': feedback.get('status'), 'error_type': feedback.get('error_type')})
-        self.scene, self.version = copy.deepcopy(turn['scene_state']), version
+        self.scene, self.version = scene, version
         self.steps, self.seen_images = turn['step'], seen
 
     def checkpoint(self, env):

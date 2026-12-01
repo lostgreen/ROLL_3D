@@ -25,6 +25,8 @@ python -m v2s_integration.run_rollout api \
 
 文本和 HTTP 请求体默认只计量。可选的 `--max-text-bytes` 产生告警，`--max-wire-bytes` 是操作者显式设定的本地请求体上限。超过文本阈值仍保留历史；服务端返回的 HTTP 413 可在该次请求的失败记录中查到。序列化字节数与模型 token 数分别记录。工具反馈保留完整文本；当查询结果与已发公共状态完全相同时，用对象数量及状态引用代替副本。
 
+Teacher 的初始快照、checkpoint 和运行摘要用 `scene_state_format=named_objects_round4_v1` 标识场景表示。快照的 `objects` 按 Blender 对象名索引，后续 `scene_patch` 直接应用于该快照。例如删去“沙袋”时，对象部分只产生一条 `remove /objects/沙袋`。若名字缺失或重复，该帧保留完整列表。坐标、尺寸、包围盒和工具回执中的结构化 `scene_delta` 复用学生 v2 的四位小数规则，相机矩阵保留原精度。`scene_version` 表示可见状态的变化，运行记录中的 `scene_hash` 则基于原始公开状态。回放旧记录时，直接在该记录自带的初始快照上应用其补丁。
+
 默认对 HTTP 429、5xx 和暂时性网络中断最多再尝试 3 次，执行指数退避并尊重 Retry-After 和任务墙钟预算。`--retry-transient 0` 可关闭重试，`--timeout` 设置单次请求超时。收到完整回复后才执行 Blender 动作。达到模型输出上限时计为一次 `output_truncated`，下一次决策能看到失败反馈。传输中断的尝试可能已被供应商计费。
 
 每次采集的 `summary.json` 与 `api_NNN/metadata.json` 包含步数、用量和请求预算。各次 HTTP 尝试的证据在 `api_NNN/attempt_NN/`。同级的 `<output>_environment/` 保存逐步事件、观察图和终局 `scene.blend`。

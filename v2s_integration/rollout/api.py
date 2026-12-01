@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import time
 
-from v2s_integration.agent.api_context import APIContext, api_payload, check_budget, digest
+from v2s_integration.agent.api_context import APIContext, SCENE_STATE_FORMAT, api_payload, check_budget, digest
 from v2s_integration.agent.tool_names import api_tool_name, format_api_tool_names
 from v2s_integration.agent.api_transport import dump, invoke
 
@@ -80,7 +80,7 @@ def collect(env, *, output, model, protocol, base_url, key, effort=None,
     output.mkdir(parents=True, exist_ok=False)
     records = []
     status = {'status': 'running', 'model': model, 'protocol': protocol, 'effort': effort,
-              'context_policy': 'append_only_snapshot_delta_v1', 'steps': 0}
+              'scene_state_format': SCENE_STATE_FORMAT, 'steps': 0}
     if max_images is not None:
         env.max_images = max_images
     capacity = getattr(env, 'max_images', None)
